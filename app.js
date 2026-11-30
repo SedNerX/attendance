@@ -486,7 +486,7 @@ function collapseAllRows() { expandedRows.clear(); render(); toast('Все де�
 function renderMiniCalendar() {
   miniCalEl.innerHTML = '';
   const today = new Date();
-  for (let i = -32; i <= 32; i++) {
+  for (let i = -30; i <= 30; i++) {
     const d = new Date(today); d.setDate(today.getDate() + i);
     const str = formatDate(d); const dow = d.getDay(); const sp = getSpecialDay(str);
     const isWeekend = (dow === 0 || dow === 6) && !sp;
