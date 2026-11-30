@@ -750,8 +750,18 @@ async function runElementarySummary() {
       eduDays.forEach(d => {
         const dayAbs = cls.absences[d] || {};
         Object.values(dayAbs).forEach(a => {
-          if (!a.full) return;
-          const lessons = getDayLessonsForClass(cls.settings, d);
+          // Считаем количество пропущенных уроков с учетом неполных дней
+          const lessonsTotal = getDayLessonsForClass(cls.settings, d);
+          let lessons = lessonsTotal;
+          
+          if (a.full === false) {
+            const f = Math.max(1, a.from);
+            const t = Math.min(lessonsTotal, a.to);
+            lessons = (t >= f) ? (t - f + 1) : 0;
+          }
+          
+          if (lessons <= 0) return; // Если уроков нет, пропускаем
+
           rowData.total += lessons;
           gradeTotals.total += lessons;
 
@@ -854,9 +864,18 @@ async function runHighSummary() {
     eduDays.forEach(d => {
       const dayAbs = cls.absences[d] || {};
       Object.values(dayAbs).forEach(a => {
-        if (!a.full) return;
-        const lessons = getDayLessonsForClass(cls.settings, d);
+        // Считаем количество пропущенных уроков с учетом неполных дней
+        const lessonsTotal = getDayLessonsForClass(cls.settings, d);
+        let lessons = lessonsTotal;
         
+        if (a.full === false) {
+          const f = Math.max(1, a.from);
+          const t = Math.min(lessonsTotal, a.to);
+          lessons = (t >= f) ? (t - f + 1) : 0;
+        }
+        
+        if (lessons <= 0) return; // Если уроков нет, пропускаем
+
         const add = (key, val) => { if (rowData[key] !== undefined) rowData[key] += val; };
         
         add('total', lessons);
