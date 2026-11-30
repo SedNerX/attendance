@@ -123,7 +123,7 @@
     }, 2200);
   }
 
-  function toggleDisco() {
+  window.toggleDisco = function() {
     if (!inDiscoSeason()) return;
     if (document.hidden) return;
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -142,19 +142,26 @@
   }
 
   function attachDiscoWatcher() {
-    // В новом дизайне класс — это uxClassIndicator, а старый sideClassName удален
-    var targets = [document.getElementById('uxClassIndicator'), document.querySelector('.ux-class-indicator')].filter(Boolean);
+    // Ищем элементы по приоритету: сначала чип класса, потом кнопка профиля, потом блок с кнопками
+    var targets = [
+      document.getElementById('uxClassIndicator'),
+      document.querySelector('.ux-profile-chip'),
+      document.querySelector('.ux-hero-actions')
+    ].filter(Boolean);
+
     if (!targets.length) return;
     
     var clicks = [];
     var timer = null;
     
     targets.forEach(function (target) {
-      // Делаем элемент кликабельным, если он перекрыт
       target.style.pointerEvents = 'auto';
       target.style.cursor = 'pointer';
 
-      target.addEventListener('click', function () {
+      target.addEventListener('click', function (e) {
+        // Не срабатываем, если кликнули по кнопке "Все присутствуют" внутри этого блока
+        if (e.target.closest('.ux-hero-primary')) return;
+        
         if (!inDiscoSeason()) return;
         clicks.push(Date.now());
         if (clicks.length > 5) clicks.shift();
@@ -162,7 +169,7 @@
         if (clicks.length === 5 && (clicks[4] - clicks[0]) < 2000) {
           clicks = [];
           clearTimeout(timer);
-          toggleDisco();
+          window.toggleDisco(); // Вызываем глобальную функцию
           return;
         }
         clearTimeout(timer);
@@ -186,7 +193,7 @@
     try { return sessionStorage.getItem('ee_sleigh_done') === '1'; } catch (e) { return false; }
   }
 
-  function markSleighDone() {
+  window.markSleighDone = function()  {
     try { sessionStorage.setItem('ee_sleigh_done', '1'); } catch (e) {}
   }
 
@@ -219,7 +226,7 @@
     return overlay;
   }
 
-  function launchSleigh() {
+  window.launchSleigh = function() {
     if (document.hidden) return;
     showBadge('🎅 Дед Мороз приехал!');
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
