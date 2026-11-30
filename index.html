@@ -153,13 +153,18 @@
 
                         <div class="ux-overview-grid">
                             <div class="ux-surface ux-calendar-board">
-                                <div class="section-lead">
-                                    <div>
-                                        <span class="section-overline">01 / УЧЁТ</span>
-                                        <h2>Отметки за день</h2>
-                                        <p>Выберите дату и отметьте отсутствующих учеников</p>
-                                    </div>
-                                </div>
+                               <div class="section-lead">
+  <div>
+    <span class="section-overline">01 / УЧЁТ</span>
+    <h2 style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+      Отметки за день
+      <span id="currentDateHeader" style="font-size: 0.65em; color: var(--primary); background: rgba(var(--primary-rgb), 0.1); padding: 4px 12px; border-radius: 8px; font-weight: 800; letter-spacing: 0;">
+        00.00.0000
+      </span>
+    </h2>
+    <p>Выберите дату и отметьте отсутствующих учеников</p>
+  </div>
+</div>
                                 <div class="date-controls">
                                     <div class="date-nav">
                                         <button class="btn-nav" onclick="changeDate(-1)">← Вчера</button>
