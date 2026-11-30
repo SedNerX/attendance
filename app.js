@@ -514,6 +514,10 @@ function renderMiniCalendar() {
 
 function render() {
   renderMiniCalendar();
+  const dateHeader = document.getElementById('currentDateHeader');
+  if (dateHeader && dateInput.value) {
+    dateHeader.textContent = formatDateRu(dateInput.value);
+  }
   const day = getDayData();
   const total = students.length;
   const absentCount = Object.keys(day).length;
