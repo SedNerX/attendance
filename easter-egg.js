@@ -142,17 +142,23 @@
   }
 
   function attachDiscoWatcher() {
-    // The legacy sidebar class label stays secret-triggerable on desktop.
-    // The redesigned class chip offers the same five-tap interaction on phones.
-    var targets = [document.getElementById('sideClassName'), document.getElementById('uxClassIndicator')].filter(Boolean);
+    // В новом дизайне класс — это uxClassIndicator, а старый sideClassName удален
+    var targets = [document.getElementById('uxClassIndicator'), document.querySelector('.ux-class-indicator')].filter(Boolean);
     if (!targets.length) return;
+    
     var clicks = [];
     var timer = null;
+    
     targets.forEach(function (target) {
+      // Делаем элемент кликабельным, если он перекрыт
+      target.style.pointerEvents = 'auto';
+      target.style.cursor = 'pointer';
+
       target.addEventListener('click', function () {
         if (!inDiscoSeason()) return;
         clicks.push(Date.now());
         if (clicks.length > 5) clicks.shift();
+        
         if (clicks.length === 5 && (clicks[4] - clicks[0]) < 2000) {
           clicks = [];
           clearTimeout(timer);
@@ -227,14 +233,19 @@
     }, 4200);
   }
 
-  var statsClicks = [];
+    var statsClicks = [];
   document.addEventListener('click', function (e) {
-    if (!e.target.closest || !e.target.closest('#stats')) return;
+    // Ищем блок статистики или его родителя
+    var statsBlock = e.target.closest('#stats') || e.target.closest('.ux-summary-board');
+    if (!statsBlock) return;
+    
     if (!inSleighSeason()) return;
     if (sleighDone()) return;
+    
     var now = Date.now();
     statsClicks.push(now);
     statsClicks = statsClicks.filter(function (t) { return now - t <= 2500; });
+    
     if (statsClicks.length >= 5) {
       statsClicks = [];
       markSleighDone();
