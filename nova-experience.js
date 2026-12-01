@@ -49,25 +49,22 @@
     var el = document.getElementById(id);
     if (el && el.textContent !== text) el.textContent = text;
   }
-   function setThemeVisual(theme) {
-    // Проверяем, сейчас зима? (декабрь или январь до 15 числа)
+    function setThemeVisual(theme) {
     var d = new Date();
     var m = d.getMonth();
     var isWinter = (m === 11) || (m === 0 && d.getDate() <= 15);
 
-    // Если зима, принудительно ставим темную тему, игнорируя выбор пользователя
-    if (isWinter) {
-      document.body.classList.remove('light-theme');
-      try { localStorage.setItem(storageKey, 'dark'); } catch (_) {}
-      updateThemeButton();
-      return;
+    // Если зима и пользователь еще не нажимал кнопку (тема "auto"), ставим тёмную
+    var savedTheme = localStorage.getItem(storageKey);
+    if (isWinter && (!savedTheme || savedTheme === 'auto' || theme === 'auto')) {
+      theme = 'dark';
     }
 
-    // Если не зима — работаем как раньше
     var selected = theme;
     if (selected === 'auto') {
       selected = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
+    
     if (isTeacher && typeof window.setTheme === 'function') {
       window.setTheme(theme);
     } else {
