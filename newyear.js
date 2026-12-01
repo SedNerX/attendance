@@ -20,12 +20,13 @@
   }
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-  function shouldEnableAuto() {
+   function shouldEnableAuto() {
     var season = currentSeasonKey();
-    if (!season) return read(LS_NEWYEAR) === '1';
-    var choice = read(LS_NEWYEAR);
-    if (read(LS_LAST_DEC) !== season) return choice !== '0';
-    return choice === '1';
+    // Если сейчас декабрь или первая половина января — ВКЛЮЧАЕМ ВСЕГДА
+    if (season) return true; 
+    
+    // В остальное время смотрим настройки пользователя
+    return read(LS_NEWYEAR) === '1';
   }
   function buildGarland() {
     var nodes = document.querySelectorAll('.ny-garland');
