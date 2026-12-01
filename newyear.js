@@ -140,7 +140,12 @@
     document.querySelectorAll('[data-season-toggle]').forEach(function (btn) {
       btn.addEventListener('click',window.toggleNewYear);
     });
-    apply(shouldEnableAuto());
+      // ПРИНУДИТЕЛЬНО ВКЛЮЧАЕМ НОВОГОДНЮЮ ТЕМУ, ЕСЛИ СЕЙЧАС ДЕКАБРЬ/ЯНВАРЬ
+    if (currentSeasonKey()) {
+      apply(true); // Всегда true в сезон
+    } else {
+      apply(shouldEnableAuto()); // В остальное время по настройкам
+    }
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   }
   function resize() { if (enabled() && !isReduced()) sizeCanvas(); }
