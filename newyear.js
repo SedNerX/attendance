@@ -133,19 +133,14 @@
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   };
   window.toggleNewYear = function () { window.setNewYearTheme(!enabled()); };
-  function setup() {
+    function setup() {
     canvas = document.getElementById('nySnow');
     context = canvas && canvas.getContext('2d');
     video = document.querySelector('.ny-video-bg');
     document.querySelectorAll('[data-season-toggle]').forEach(function (btn) {
       btn.addEventListener('click',window.toggleNewYear);
     });
-      // ПРИНУДИТЕЛЬНО ВКЛЮЧАЕМ НОВОГОДНЮЮ ТЕМУ, ЕСЛИ СЕЙЧАС ДЕКАБРЬ/ЯНВАРЬ
-    if (currentSeasonKey()) {
-      apply(true); // Всегда true в сезон
-    } else {
-      apply(shouldEnableAuto()); // В остальное время по настройкам
-    }
+    apply(shouldEnableAuto());
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   }
   function resize() { if (enabled() && !isReduced()) sizeCanvas(); }
