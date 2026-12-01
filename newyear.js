@@ -20,12 +20,10 @@
   }
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-    function shouldEnableAuto() {
+  function shouldEnableAuto() {
     var season = currentSeasonKey();
-    // Если сейчас декабрь или январь (до 15 числа) — ВКЛЮЧАЕМ ВСЕГДА
-    if (season) return true; 
-    
-    // В остальное время смотрим на настройки пользователя
+    // Если сейчас зима — включаем ВСЕГДА, игнорируя настройки
+    if (season) return true;
     return read(LS_NEWYEAR) === '1';
   }
   function buildGarland() {
@@ -36,7 +34,8 @@
         var bulb = document.createElement('span');
         bulb.className = 'ny-bulb';
         const colors = [0, 45, 120, 210, 280, 330, 160, 50, 190, 300, 0, 120, 210, 45];
-        bulb.style.setProperty('--hue', colors[i % colors.length] + 'deg');        bulb.style.animationDelay = (i * .16) + 's';
+        bulb.style.setProperty('--hue', colors[i % colors.length] + 'deg');
+        bulb.style.animationDelay = (i * .16) + 's';
         root.appendChild(bulb);
       }
     });
@@ -96,7 +95,7 @@
       button.title = enabled() ? 'Выключить зимнее оформление' : 'Включить зимнее оформление';
     });
   }
-    function apply(on) {
+  function apply(on) {
     document.body.classList.toggle('newyear',!!on);
     if (on) {
       // При включении зимы проверяем, какую тему выбрал пользователь
@@ -104,15 +103,8 @@
       try { savedTheme = localStorage.getItem('attendance_theme_v1'); } catch(e) {}
       
       // Если тема "auto" или не выбрана, включаем тёмную (для лучшего вида видео)
-            // ПРИНУДИТЕЛЬНО ВКЛЮЧАЕМ ТЁМНУЮ ТЕМУ НА ЗИМУ
-      document.body.classList.remove('light-theme');
-      document.querySelectorAll('.theme-btn').forEach(function(btn, i) {
-        var labels = ['dark', 'light', 'auto'];
-        btn.classList.toggle('active', labels[i] === 'dark');
-      });
-      // Перезаписываем сохраненную тему на "dark", чтобы другие скрипты не перебили
-      try { localStorage.setItem('attendance_theme_v1', 'dark'); } catch(e) {}
-        // Обновляем кнопки в интерфейсе, если они есть
+      if (!savedTheme || savedTheme === 'auto') {
+        document.body.classList.remove('light-theme');
         document.querySelectorAll('.theme-btn').forEach(function(btn, i) {
           var labels = ['dark', 'light', 'auto'];
           btn.classList.toggle('active', labels[i] === 'dark');
@@ -133,22 +125,29 @@
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   };
   window.toggleNewYear = function () { window.setNewYearTheme(!enabled()); };
-    function setup() {
+  
+  function setup() {
     canvas = document.getElementById('nySnow');
     context = canvas && canvas.getContext('2d');
     video = document.querySelector('.ny-video-bg');
+    
     document.querySelectorAll('[data-season-toggle]').forEach(function (btn) {
       btn.addEventListener('click',window.toggleNewYear);
     });
+    
+    // ПРИНУДИТЕЛЬНОЕ ВКЛЮЧЕНИЕ
     apply(shouldEnableAuto());
+    
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   }
+  
   function resize() { if (enabled() && !isReduced()) sizeCanvas(); }
   window.addEventListener('resize',resize,{passive:true});
   if (viewport) viewport.addEventListener('resize',resize,{passive:true});
   narrow.addEventListener('change',function(){if(enabled())buildGarland();});
   reduced.addEventListener('change',function(){if (isReduced()) stopSnow(); else if (enabled()) startSnow(); videoState();});
   document.addEventListener('visibilitychange',function(){ if (document.hidden) stopSnow(); else if (enabled()) startSnow(); videoState(); });
+  
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',setup,{once:true});
   else setup();
 })();
