@@ -49,7 +49,21 @@
     var el = document.getElementById(id);
     if (el && el.textContent !== text) el.textContent = text;
   }
-  function setThemeVisual(theme) {
+   function setThemeVisual(theme) {
+    // Проверяем, сейчас зима? (декабрь или январь до 15 числа)
+    var d = new Date();
+    var m = d.getMonth();
+    var isWinter = (m === 11) || (m === 0 && d.getDate() <= 15);
+
+    // Если зима, принудительно ставим темную тему, игнорируя выбор пользователя
+    if (isWinter) {
+      document.body.classList.remove('light-theme');
+      try { localStorage.setItem(storageKey, 'dark'); } catch (_) {}
+      updateThemeButton();
+      return;
+    }
+
+    // Если не зима — работаем как раньше
     var selected = theme;
     if (selected === 'auto') {
       selected = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -58,10 +72,11 @@
       window.setTheme(theme);
     } else {
       document.body.classList.toggle('light-theme', selected === 'light');
-      try { localStorage.setItem(storageKey, theme); } catch (_) { /* private browsing */ }
+      try { localStorage.setItem(storageKey, theme); } catch (_) {}
     }
     updateThemeButton();
   }
+  
   function updateThemeButton() {
     var button = document.querySelector('[data-ux-action="theme"]');
     if (!button) return;
