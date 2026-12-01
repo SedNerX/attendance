@@ -104,8 +104,14 @@
       try { savedTheme = localStorage.getItem('attendance_theme_v1'); } catch(e) {}
       
       // Если тема "auto" или не выбрана, включаем тёмную (для лучшего вида видео)
-      if (!savedTheme || savedTheme === 'auto') {
-        document.body.classList.remove('light-theme');
+            // ПРИНУДИТЕЛЬНО ВКЛЮЧАЕМ ТЁМНУЮ ТЕМУ НА ЗИМУ
+      document.body.classList.remove('light-theme');
+      document.querySelectorAll('.theme-btn').forEach(function(btn, i) {
+        var labels = ['dark', 'light', 'auto'];
+        btn.classList.toggle('active', labels[i] === 'dark');
+      });
+      // Перезаписываем сохраненную тему на "dark", чтобы другие скрипты не перебили
+      try { localStorage.setItem('attendance_theme_v1', 'dark'); } catch(e) {}
         // Обновляем кнопки в интерфейсе, если они есть
         document.querySelectorAll('.theme-btn').forEach(function(btn, i) {
           var labels = ['dark', 'light', 'auto'];
