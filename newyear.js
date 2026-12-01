@@ -56,7 +56,7 @@
   }
   function frame(now) {
     if (!enabled() || isReduced() || document.hidden) { animation=0; return; }
-    var dt = Math.min(2.5,Math.max(.5,(now-lastTime)/16.67)); lastTime=now;
+       var dt = Math.min(1.2, Math.max(0.1, (now-lastTime)/16.67)); lastTime=now;
     context.clearRect(0,0,width,height);
     var light = document.body.classList.contains('light-theme');
     flakes.forEach(function (f) {
