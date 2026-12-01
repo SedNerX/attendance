@@ -20,12 +20,12 @@
   }
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-   function shouldEnableAuto() {
+    function shouldEnableAuto() {
     var season = currentSeasonKey();
-    // Если сейчас декабрь или первая половина января — ВКЛЮЧАЕМ ВСЕГДА
+    // Если сейчас декабрь или январь (до 15 числа) — ВКЛЮЧАЕМ ВСЕГДА
     if (season) return true; 
     
-    // В остальное время смотрим настройки пользователя
+    // В остальное время смотрим на настройки пользователя
     return read(LS_NEWYEAR) === '1';
   }
   function buildGarland() {
