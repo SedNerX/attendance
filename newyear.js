@@ -141,7 +141,15 @@
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   }
   
-  function resize() { if (enabled() && !isReduced()) sizeCanvas(); }
+  var lastKnownWidth = window.innerWidth;
+  function resize() { 
+    // Пересчитываем только если изменилась ШИРИНА (поворот экрана)
+    // Изменение высоты из-за адресной строки игнорируем
+    if (window.innerWidth !== lastKnownWidth) {
+      lastKnownWidth = window.innerWidth;
+      if (enabled() && !isReduced()) sizeCanvas(); 
+    }
+  }
   window.addEventListener('resize',resize,{passive:true});
   if (viewport) viewport.addEventListener('resize',resize,{passive:true});
   narrow.addEventListener('change',function(){if(enabled())buildGarland();});
