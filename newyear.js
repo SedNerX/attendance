@@ -42,7 +42,7 @@
   }
   function sizeCanvas() {
     if (!canvas || !context) return;
-    width = Math.max(1, window.innerWidth); height = Math.max(1, window.innerHeight);
+    width = Math.max(1, window.innerWidth); height = Math.max(1, document.documentElement.clientHeight);
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
     canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
