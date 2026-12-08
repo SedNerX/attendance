@@ -160,9 +160,14 @@ body.premium-app.newyear .ny-bulb {
 body.premium-app .ny-snow {
   z-index: 44;
   pointer-events: none;
-  position: fixed;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
   inset: 0;
   display: none;
+  transform: none !important;
 }
 
 body.premium-app.newyear:not(.no-snow) .ny-snow {
@@ -302,12 +307,51 @@ body.premium-app.viewer-app.newyear .sidebar .side-btn {
     backdrop-filter: blur(28px) !important;
     -webkit-backdrop-filter: blur(28px) !important;
   }
+  
+  /* Жесткое включение гирлянды в нижнем меню */
+  body.premium-app.newyear .sidebar .ny-garland {
+    display: flex !important;
+    position: fixed !important;
+    bottom: 85px !important;
+    left: 15px !important;
+    right: 15px !important;
+    width: auto !important;
+    height: 16px !important;
+    z-index: 500 !important;
+    flex-direction: row !important;
+    justify-content: space-around !important;
+    align-items: center !important;
+    pointer-events: none !important;
+  }
+
+  body.premium-app.newyear .sidebar .ny-garland:before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    width: auto;
+    background: rgba(168,229,207,.8) !important;
+    transform: translateY(-50%);
+  }
 }
 
 @media(max-width: 640px) {
   body.premium-app.newyear .ny-garland { left: 10px; right: 10px; }
   body.premium-app .ny-video-bg { opacity: .4; }
   body.premium-app.newyear .header { border-color: rgba(103,223,196,.32); }
+}
+
+/* ЖЕСТКОЕ СКРЫТИЕ ВСЕХ ЗИМНИХ ЭФФЕКТОВ ПРИ ВЫКЛЮЧЕНИИ */
+body.ny-off .ny-snow,
+body.ny-off .ny-video-bg,
+body.ny-off .ny-garland,
+body.ny-off .ny-wreath,
+body.ny-off .sleigh-overlay {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
 }
 
 @media(prefers-reduced-motion: reduce) {
@@ -328,100 +372,4 @@ body.premium-app.viewer-app.newyear .sidebar .side-btn {
   body.premium-app .ny-wreath,
   body.premium-app .sleigh-overlay { display: none !important; }
   body.premium-app.newyear { background: #fff !important; }
-}
-
-@media (max-width: 820px) {
-  /* Включаем гирлянду в нижнем меню */
-  body.premium-app.newyear .sidebar .side-menu .ny-garland {
-    display: flex !important;
-    z-index: 10;
-    position: absolute;
-    top: -12px; /* Чуть выше самой панели меню */
-    left: 10px;
-    right: 10px;
-    height: 16px;
-    flex-direction: row;
-    justify-content: space-around;
-    align-items: center;
-    pointer-events: none;
-  }
-
-  /* Линия, на которой висят лампочки */
-  body.premium-app.newyear .sidebar .side-menu .ny-garland:before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    width: auto;
-    height: 1px;
-    background: rgba(168,229,207,.44);
-    transform: translateY(-50%);
-  }
-
-  /* Красиво провисающие лампочки (зигзагом) */
-  body.premium-app.newyear .sidebar .side-menu .ny-garland .ny-bulb:nth-child(odd) { transform: translateY(-2px); }
-  body.premium-app.newyear .sidebar .side-menu .ny-garland .ny-bulb:nth-child(even) { transform: translateY(2px); }
-}
-
-@media (max-width: 820px) {
-  /* Жесткое включение гирлянды в нижнем меню */
-  body.premium-app.newyear .sidebar .ny-garland {
-    display: flex !important;
-    position: fixed !important; /* Фиксируем относительно экрана */
-    bottom: 85px !important;    /* Поднимаем чуть выше нижнего меню (примерно 75-80px высота меню) */
-    left: 15px !important;
-    right: 15px !important;
-    width: auto !important;
-    height: 16px !important;
-    z-index: 500 !important;    /* Поверх всего */
-    flex-direction: row !important;
-    justify-content: space-around !important;
-    align-items: center !important;
-    pointer-events: none !important;
-  }
-
-  /* Линия провода */
-  body.premium-app.newyear .sidebar .ny-garland:before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 1px;
-    width: auto;
-    background: rgba(168,229,207,.8) !important;
-    transform: translateY(-50%);
-  }
-}
-
-body.premium-app .ny-snow {
-  position: fixed !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-  z-index: 44 !important;
-  pointer-events: none !important;
-  transform: none !important; /* Убираем возможные сдвиги */
-}
-
-/* Жесткое скрытие эффектов, если класса newyear нет */
-body:not(.newyear) .ny-snow,
-body:not(.newyear) .ny-video-bg,
-body:not(.newyear) .ny-garland {
-  display: none !important;
-  visibility: hidden !important;
-  opacity: 0 !important;
-}
-
-/* Жесткое отключение всех зимних эффектов, если нажата кнопка "выключить" */
-body.ny-off .ny-snow,
-body.ny-off .ny-video-bg,
-body.ny-off .ny-garland,
-body.ny-off .ny-wreath,
-body.ny-off .sleigh-overlay {
-  display: none !important;
-  visibility: hidden !important;
-  opacity: 0 !important;
 }
