@@ -20,10 +20,14 @@
   }
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-  function shouldEnableAuto() {
+    function shouldEnableAuto() {
     var season = currentSeasonKey();
-    // Если сейчас зима — включаем ВСЕГДА, игнорируя настройки
-    if (season) return true;
+    if (season) {
+      // Если зима — включаем, НО если пользователь нажал "выключить" (сохранил '0'), уважаем выбор
+      var choice = read(LS_NEWYEAR);
+      return choice !== '0'; 
+    }
+    // Летом смотрим на настройки
     return read(LS_NEWYEAR) === '1';
   }
   function buildGarland() {
