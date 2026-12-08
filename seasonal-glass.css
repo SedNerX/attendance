@@ -405,3 +405,12 @@ body.premium-app .ny-snow {
   pointer-events: none !important;
   transform: none !important; /* Убираем возможные сдвиги */
 }
+
+/* Жесткое скрытие эффектов, если класса newyear нет */
+body:not(.newyear) .ny-snow,
+body:not(.newyear) .ny-video-bg,
+body:not(.newyear) .ny-garland {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
