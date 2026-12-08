@@ -1037,3 +1037,7 @@ body.premium-app.nova-ui .sidebar .mobile-preferences > summary::-webkit-details
     scroll-behavior: auto !important;
   }
 }
+  /* Отступ для кнопки Нового года на мобильных */
+  #nyHeaderBtn {
+    margin-right: 6px;
+  }
