@@ -112,13 +112,13 @@
     }
   }
   function apply(on) {
-    document.body.classList.toggle('newyear',!!on);
+    document.body.classList.toggle('newyear', !!on);
+    
     if (on) {
       // При включении зимы проверяем, какую тему выбрал пользователь
       var savedTheme = null;
       try { savedTheme = localStorage.getItem('attendance_theme_v1'); } catch(e) {}
       
-      // Если тема "auto" или не выбрана, включаем тёмную (для лучшего вида видео)
       if (!savedTheme || savedTheme === 'auto') {
         document.body.classList.remove('light-theme');
         document.querySelectorAll('.theme-btn').forEach(function(btn, i) {
@@ -129,12 +129,24 @@
       
       buildGarland(); 
       startSnow(); 
+    } else {
+      stopSnow();
+      // ЖЕСТКО СКРЫВАЕМ ВИДЕО-ФОН
+      if (video) {
+        video.pause();
+        video.style.display = 'none';
+      }
     }
-    else stopSnow();
-    videoState(); syncControls();
+    
+    // Показываем видео обратно, если тема включена (и оно не скрыто)
+    if (on && video) {
+      video.style.display = 'block';
+    }
+    
+    videoState(); 
+    syncControls();
     window.dispatchEvent(new CustomEvent('attendance:season-change',{detail:{enabled:!!on}}));
   }
-  
   window.setNewYearTheme = function (on) {
     apply(!!on);
     save(LS_NEWYEAR,on?'1':'0');
