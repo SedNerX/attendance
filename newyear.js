@@ -113,9 +113,9 @@
   }
   function apply(on) {
     document.body.classList.toggle('newyear', !!on);
+    document.body.classList.toggle('ny-off', !on); // <--- НОВОЕ
     
     if (on) {
-      // При включении зимы проверяем, какую тему выбрал пользователь
       var savedTheme = null;
       try { savedTheme = localStorage.getItem('attendance_theme_v1'); } catch(e) {}
       
@@ -131,16 +131,6 @@
       startSnow(); 
     } else {
       stopSnow();
-      // ЖЕСТКО СКРЫВАЕМ ВИДЕО-ФОН
-      if (video) {
-        video.pause();
-        video.style.display = 'none';
-      }
-    }
-    
-    // Показываем видео обратно, если тема включена (и оно не скрыто)
-    if (on && video) {
-      video.style.display = 'block';
     }
     
     videoState(); 
