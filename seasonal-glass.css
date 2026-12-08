@@ -414,3 +414,14 @@ body:not(.newyear) .ny-garland {
   visibility: hidden !important;
   opacity: 0 !important;
 }
+
+/* Жесткое отключение всех зимних эффектов, если нажата кнопка "выключить" */
+body.ny-off .ny-snow,
+body.ny-off .ny-video-bg,
+body.ny-off .ny-garland,
+body.ny-off .ny-wreath,
+body.ny-off .sleigh-overlay {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
