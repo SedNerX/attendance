@@ -20,14 +20,13 @@
   }
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-    function shouldEnableAuto() {
+  function shouldEnableAuto() {
     var season = currentSeasonKey();
     if (season) {
       // Если зима — включаем, НО если пользователь нажал "выключить" (сохранил '0'), уважаем выбор
       var choice = read(LS_NEWYEAR);
       return choice !== '0'; 
     }
-    // Летом смотрим на настройки
     return read(LS_NEWYEAR) === '1';
   }
   function buildGarland() {
@@ -60,7 +59,7 @@
   }
   function frame(now) {
     if (!enabled() || isReduced() || document.hidden) { animation=0; return; }
-       var dt = Math.min(1.2, Math.max(0.1, (now-lastTime)/16.67)); lastTime=now;
+    var dt = Math.min(1.2, Math.max(0.1, (now-lastTime)/16.67)); lastTime=now;
     context.clearRect(0,0,width,height);
     var light = document.body.classList.contains('light-theme');
     flakes.forEach(function (f) {
@@ -92,7 +91,7 @@
     var promise = video.play();
     if (promise && promise.catch) promise.catch(function () { /* poster is a safe fallback */ });
   }
-    function syncControls() {
+  function syncControls() {
     document.querySelectorAll('[data-season-toggle]').forEach(function (button) {
       button.setAttribute('aria-checked', String(enabled()));
       button.setAttribute('aria-label', enabled() ? 'Выключить новогоднюю тему' : 'Включить новогоднюю тему');
@@ -103,7 +102,7 @@
     var headerBtn = document.getElementById('nyHeaderBtn');
     if (headerBtn) {
       if (enabled()) {
-        headerBtn.style.color = 'var(--primary)'; // Подсвечиваем, если тема включена
+        headerBtn.style.color = 'var(--primary)';
         headerBtn.style.background = 'rgba(var(--primary-rgb), 0.15)';
       } else {
         headerBtn.style.color = '';
@@ -113,7 +112,7 @@
   }
   function apply(on) {
     document.body.classList.toggle('newyear', !!on);
-    document.body.classList.toggle('ny-off', !on); // <--- НОВОЕ
+    document.body.classList.toggle('ny-off', !on);
     
     if (on) {
       var savedTheme = null;
@@ -129,8 +128,13 @@
       
       buildGarland(); 
       startSnow(); 
+      if (video) video.style.display = '';
     } else {
       stopSnow();
+      if (video) {
+        video.pause();
+        video.style.display = 'none';
+      }
     }
     
     videoState(); 
@@ -153,7 +157,6 @@
       btn.addEventListener('click',window.toggleNewYear);
     });
     
-    // ПРИНУДИТЕЛЬНОЕ ВКЛЮЧЕНИЕ
     apply(shouldEnableAuto());
     
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
@@ -161,8 +164,6 @@
   
   var lastKnownWidth = window.innerWidth;
   function resize() { 
-    // Пересчитываем только если изменилась ШИРИНА (поворот экрана)
-    // Изменение высоты из-за адресной строки игнорируем
     if (window.innerWidth !== lastKnownWidth) {
       lastKnownWidth = window.innerWidth;
       if (enabled() && !isReduced()) sizeCanvas(); 
