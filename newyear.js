@@ -88,12 +88,24 @@
     var promise = video.play();
     if (promise && promise.catch) promise.catch(function () { /* poster is a safe fallback */ });
   }
-  function syncControls() {
+    function syncControls() {
     document.querySelectorAll('[data-season-toggle]').forEach(function (button) {
       button.setAttribute('aria-checked', String(enabled()));
       button.setAttribute('aria-label', enabled() ? 'Выключить новогоднюю тему' : 'Включить новогоднюю тему');
       button.title = enabled() ? 'Выключить зимнее оформление' : 'Включить зимнее оформление';
     });
+
+    // ОБНОВЛЯЕМ КНОПКУ В ШАПКЕ
+    var headerBtn = document.getElementById('nyHeaderBtn');
+    if (headerBtn) {
+      if (enabled()) {
+        headerBtn.style.color = 'var(--primary)'; // Подсвечиваем, если тема включена
+        headerBtn.style.background = 'rgba(var(--primary-rgb), 0.15)';
+      } else {
+        headerBtn.style.color = '';
+        headerBtn.style.background = '';
+      }
+    }
   }
   function apply(on) {
     document.body.classList.toggle('newyear',!!on);
