@@ -26,8 +26,7 @@ const REASONS = {
   'other': { label: 'Другие уважительные' }
 };
 const REASON_KEYS = ['medical', 'health_admin', 'parents_family', 'parents_health', 'survey', 'sport', 'cultural', 'ozdorovlenie', 'norespect', 'other'];
-const REPORT_CONSECUTIVE_DAYS = 3;
-const REPORT_LONG_ABSENCE_DAYS = 5;
+const { todayStr, formatDate, formatDateRu, dateRange, dowOf, escapeHtml, readPages, errorMessage, REPORT_CONSECUTIVE_DAYS, REPORT_LONG_ABSENCE_DAYS } = window.AttendanceCommon;
 const MEDICAL_REASONS = {
   'cold': 'Простудные',
   'infectious': 'Инфекционные',
@@ -37,12 +36,7 @@ const MEDICAL_REASONS = {
   'examination': 'Обследование'
 };
 
-function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
-function formatDate(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
-function formatDateRu(str) { if (!str) return ''; const [y,m,d] = str.split('-'); return `${d}.${m}.${y}`; }
-function dateRange(from, to) { const res = []; let cur = new Date(from+'T00:00:00'); const end = new Date(to+'T00:00:00'); while (cur <= end) { res.push(formatDate(cur)); cur.setDate(cur.getDate()+1); } return res; }
-function dowOf(str) { return new Date(str+'T00:00:00').getDay(); }
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
 
 function getSpecialDay(dateStr) { return (currentClass.settings.special_days || []).find(s => s.date === dateStr); }
 function getDayLessons(dateStr) {
@@ -110,7 +104,7 @@ async function afterLogin(user) {
 }
 
 async function loadClasses() {
-  const { data: cls, error } = await sb.from('classes').select('*').order('name');
+  const { data: cls, error } = await readPages(() => sb.from('classes').select('*').order('name').order('id'));
   if (error) {
     toast('Ошибка загрузки классов: ' + error.message);
     return;
@@ -129,7 +123,10 @@ async function loadClasses() {
   }
 }
 
+let classLoadVersion = 0;
 async function loadClassData(classId) {
+  const version = ++classLoadVersion;
+  currentClass = null; lastReport1 = null; lastReport2 = null;
   const row = allClasses.find(c => String(c.id) === String(classId));
   if (!row) {
     toast('Класс не найден');
@@ -138,12 +135,12 @@ async function loadClassData(classId) {
 
   const { data: cfg, error: cfgErr } = await sb.from('class_settings').select('*').eq('class_id', row.id).maybeSingle();
   if (cfgErr) {
-    toast('Ошибка загрузки настроек класса: ' + cfgErr.message);
+    toast('Ошибка загрузки настроек класса: ' + errorMessage(cfgErr)); return false;
   }
 
- const { data: st, error: stErr } = await sb.from('students').select('id, full_name, position, is_homeschooled, group_id').eq('class_id', row.id).order('position');
+ const { data: st, error: stErr } = await readPages(() => sb.from('students').select('id, full_name, position, is_homeschooled, group_id').eq('class_id', row.id).order('position').order('id'));
   if (stErr) {
-    toast('Ошибка загрузки учеников: ' + stErr.message);
+    toast('Ошибка загрузки учеников: ' + errorMessage(stErr)); return false;
   }
 
   const studentIds = (st || []).map(r => r.id);
@@ -151,9 +148,9 @@ async function loadClassData(classId) {
 
   const absencesRaw = {};
   if (studentIds.length) {
-    const { data: ab, error: abErr } = await sb.from('absences').select('*').in('student_id', studentIds);
+    const { data: ab, error: abErr } = await readPages(() => sb.from('absences').select('*').in('student_id', studentIds).order('id'));
     if (abErr) {
-      toast('Ошибка загрузки пропусков: ' + abErr.message);
+      toast('Ошибка загрузки пропусков: ' + errorMessage(abErr)); return false;
     } else {
       const idToIdx = new Map();
       studentIds.forEach((id, i) => idToIdx.set(String(id), i));
@@ -173,6 +170,7 @@ async function loadClassData(classId) {
     }
   }
 
+  if (version !== classLoadVersion) return false;
   currentClass = {
     id: row.id,
     name: row.name || '',
@@ -194,24 +192,30 @@ async function loadClassData(classId) {
 
   refreshQuarterSelect();
   initReportDates();
+  return true;
 }
 
 async function onClassChange() {
   const id = document.getElementById('classSelect').value;
-  await loadClassData(id);
+  const pending = loadClassData(id);
+  const version = classLoadVersion;
+  const loaded = await pending;
+  if (version !== classLoadVersion) return;
   lastReport1 = null;
   lastReport2 = null;
   document.getElementById('report1Output').innerHTML = '<div class="report-block"><div class="empty-state">Нажмите «Сформировать»</div></div>';
   document.getElementById('report2Output').innerHTML = '<div class="report-block"><div class="empty-state">Нажмите «Сформировать»</div></div>';
   document.getElementById('yearOutput').innerHTML = '<div class="report-block"><div class="empty-state">Нажмите «Сформировать»</div></div>';
+  if (!loaded) for (const key of ['report1Output','report2Output','yearOutput']) document.getElementById(key).textContent = 'Не удалось загрузить класс. Выберите класс повторно.';
 }
 
 function refreshQuarterSelect() {
   const sel = document.getElementById('quarterSelect');
   if (!sel) return;
-  sel.innerHTML = '<option value="">Вручную</option>' + currentClass.settings.quarters.map((q, i) => `<option value="${i}">${q.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Вручную</option>' + currentClass.settings.quarters.map((q, i) => `<option value="${i}">${escapeHtml(q.name)}</option>`).join('');
 }
 function onQuarterChange() {
+  if (!currentClass) return;
   const idx = document.getElementById('quarterSelect').value;
   if (idx === '') return;
   const q = currentClass.settings.quarters[parseInt(idx, 10)];
@@ -226,13 +230,13 @@ function updateReport1Badge() {
   const from = document.getElementById('report1From').value;
   const to = document.getElementById('report1To').value;
   const badge = document.getElementById('report1EduBadge');
-  if (!from || !to || from > to) { badge.textContent = '📚 —'; return; }
+  if (!currentClass || !from || !to || from > to) { badge.textContent = '📚 —'; return; }
   badge.textContent = `📚 ${getEducationDays(from, to).length} уч. дн.`;
 }
 function updateReport2Badge() {
   const mStr = document.getElementById('report2Month').value;
   const badge = document.getElementById('report2EduBadge');
-  if (!mStr) { badge.textContent = '📚 —'; return; }
+  if (!currentClass || !mStr) { badge.textContent = '📚 —'; return; }
   const [y, m] = mStr.split('-').map(Number);
   const lastD = new Date(y, m, 0).getDate();
   const from = `${y}-${String(m).padStart(2,'0')}-01`;
@@ -251,59 +255,15 @@ function initReportDates() {
 }
 
 function maxConsecutiveFull(idx, eduDays, reason = null) {
-  let max = 0, cur = 0;
-  for (const d of eduDays) {
-    const a = currentClass.absences[d]?.[idx];
-    const match = a && a.full && (!reason || a.reason === reason);
-    if (match) { cur++; if (cur > max) max = cur; } else cur = 0;
-  }
-  return max;
+  return AttendanceCommon.maxConsecutiveFull(currentClass.absences, idx, eduDays, reason);
 }
+
 function hasFullReason(idx, reason, eduDays) {
   return eduDays.some(d => { const a = currentClass.absences[d]?.[idx]; return a && a.reason === reason && a.full; });
 }
 
 function buildReport1(from, to, eduDays) {
-  const RESP_REASONS = ['parents_family', 'survey', 'sport', 'cultural', 'ozdorovlenie'];
-
-  const analysis = currentClass.students.map((name, idx) => {
-    const healthAdminMax = Math.max(
-      maxConsecutiveFull(idx, eduDays, 'health_admin'),
-      maxConsecutiveFull(idx, eduDays, 'parents_health')
-    );
-    
-    // Считаем ВСЕГО полных дней по уважительным причинам (как в app.js)
-    let totalRespDays = 0;
-    for (const d of eduDays) {
-      const a = currentClass.absences[d]?.[idx];
-      if (a && a.full && RESP_REASONS.includes(a.reason)) {
-        totalRespDays++;
-      }
-    }
-
-    return {
-      name,
-      anyMax: maxConsecutiveFull(idx, eduDays),
-      medMax: maxConsecutiveFull(idx, eduDays, 'medical'),
-      healthAdminMax: healthAdminMax,
-      respTotalDays: totalRespDays, // <--- НОВОЕ
-      norespMax: maxConsecutiveFull(idx, eduDays, 'norespect'),
-      otherMax: maxConsecutiveFull(idx, eduDays, 'other')
-    };
-  });
-  const f = pred => analysis.filter(pred).map(a => a.name);
-
-  return {
-    from, to,
-    total: currentClass.students.length,
-    s3plus: f(a => a.anyMax >= REPORT_CONSECUTIVE_DAYS),
-    med4: f(a => a.medMax >= REPORT_CONSECUTIVE_DAYS),
-    healthAdmin4: f(a => a.healthAdminMax >= REPORT_CONSECUTIVE_DAYS),
-    // Теперь как сумма дней по уважительным причинам
-    resp: f(a => a.respTotalDays >= REPORT_CONSECUTIVE_DAYS),
-    noresp: f(a => a.norespMax >= REPORT_CONSECUTIVE_DAYS),
-    other: f(a => a.otherMax >= REPORT_CONSECUTIVE_DAYS)
-  };
+  return AttendanceCommon.buildReport1(currentClass.students, currentClass.absences, from, to, eduDays);
 }
 
 function listHtml(arr) {
@@ -312,6 +272,7 @@ function listHtml(arr) {
 }
 
 function runReport1() {
+  if (!currentClass) { toast('Сначала загрузите класс'); return; }
   const from = document.getElementById('report1From').value;
   const to = document.getElementById('report1To').value;
   if (!from || !to || from > to) { alert('Проверьте период'); return; }
@@ -385,6 +346,7 @@ function buildReport2(from, to, eduDays) {
 }
 
 function runReport2() {
+  if (!currentClass) { toast('Сначала загрузите класс'); return; }
   const mStr = document.getElementById('report2Month').value;
   if (!mStr) { alert('Выберите месяц'); return; }
   const [y, m] = mStr.split('-').map(Number);
@@ -456,6 +418,7 @@ function runReport2() {
 }
 
 function runYearSummary() {
+  if (!currentClass) { toast('Сначала загрузите класс'); return; }
   const c = (currentClass.name || '').trim();
   let rowsHtml = ''; let hasData = false;
   currentClass.settings.quarters.forEach(q => {
@@ -464,7 +427,7 @@ function runYearSummary() {
     if (!edu.length) return;
     hasData = true;
     const r = buildReport1(q.from, q.to, edu);
-    rowsHtml += `<tr><td>${q.name}</td><td class="num">${edu.length}</td><td class="num">${r.s3plus.length}</td><td class="num">${r.med4.length}</td></tr>`;
+    rowsHtml += `<tr><td>${escapeHtml(q.name)}</td><td class="num">${edu.length}</td><td class="num">${r.s3plus.length}</td><td class="num">${r.med4.length}</td></tr>`;
   });
   document.getElementById('yearOutput').innerHTML = hasData ? `<div class="report-block">
     <h3>📅 Сводка за учебный год ${c ? ' (' + c + ')' : ''}</h3>
@@ -575,53 +538,42 @@ function toast(msg) {
 let allAbsencesData = null;
 
 async function loadAllDataForSummary() {
-  const { data: classes, error: errClasses } = await sb.from('classes').select('*');
-  if (errClasses) { toast(errClasses.message); return null; }
-  
-  const { data: settings, error: errSettings } = await sb.from('class_settings').select('*');
-  if (errSettings) { toast(errSettings.message); return null; }
-  
-  const { data: students, error: errStudents } = await sb.from('students').select('*').order('position');
-  if (errStudents) { toast(errStudents.message); return null; }
-  
-  const { data: absences, error: errAbsences } = await sb.from('absences').select('*');
-  if (errAbsences) { toast(errAbsences.message); return null; }
-
-  const classMap = {};
-  classes.forEach(c => {
-    const cfg = (settings || []).find(s => s.class_id === c.id) || { schedule: {}, excluded_dates: [], special_days: [] };
-    classMap[c.id] = {
-      id: c.id,
-      name: c.name || '',
-      settings: cfg,
-      students: (students || []).filter(s => s.class_id === c.id),
-      absences: {}
-    };
-  });
-
-  // ВАЖНО: Строим карту пропусков по ИНДЕКСАМ учеников, а не по их UUID
-  (absences || []).forEach(a => {
-    const student = (students || []).find(s => s.id === a.student_id);
-    if (student && classMap[student.class_id]) {
-      const cls = classMap[student.class_id];
-      // Находим индекс этого ученика в массиве учеников класса
-      const idx = cls.students.findIndex(s => s.id === student.id);
-      if (idx === -1) return;
-
+  try {
+    const [classes, settings, students, absences] = await Promise.all([
+      AttendanceCommon.fetchAllPages(() => sb.from('classes').select('*').order('id')),
+      AttendanceCommon.fetchAllPages(() => sb.from('class_settings').select('*').order('class_id')),
+      AttendanceCommon.fetchAllPages(() => sb.from('students').select('id, class_id, full_name, position, group_id, is_homeschooled').order('position').order('id')),
+      AttendanceCommon.fetchAllPages(() => sb.from('absences').select('id, student_id, date, reason, is_full_day, lesson_from, lesson_to, medical_reason').order('id'))
+    ]);
+    const classMap = {};
+    const settingsByClass = new Map(settings.map(s => [String(s.class_id), s]));
+    const studentLookup = new Map();
+    classes.forEach(c => {
+      classMap[c.id] = { id: c.id, name: c.name || '',
+        settings: settingsByClass.get(String(c.id)) || { schedule: {}, excluded_dates: [], special_days: [] },
+        students: [], absences: {} };
+    });
+    students.forEach(s => {
+      const cls = classMap[s.class_id];
+      if (!cls) return;
+      studentLookup.set(String(s.id), { cls, idx: cls.students.length });
+      cls.students.push(s);
+    });
+    absences.forEach(a => {
+      const found = studentLookup.get(String(a.student_id));
+      if (!found) return;
+      const { cls, idx } = found;
       if (!cls.absences[a.date]) cls.absences[a.date] = {};
-      // Записываем по индексу (idx), а не по student.id
-      cls.absences[a.date][idx] = {
-        reason: a.reason,
-        full: a.is_full_day !== false,
-        from: a.lesson_from,
-        to: a.lesson_to,
-        medical_reason: a.medical_reason || ''
-      };
-    }
-  });
-
-  allAbsencesData = classMap;
-  return classMap;
+      cls.absences[a.date][idx] = { reason: a.reason, full: a.is_full_day !== false,
+        from: a.lesson_from, to: a.lesson_to, medical_reason: a.medical_reason || '' };
+    });
+    allAbsencesData = classMap;
+    return classMap;
+  } catch (error) {
+    allAbsencesData = null;
+    toast('Ошибка загрузки сводки: ' + errorMessage(error));
+    return null;
+  }
 }
 
 function getClassGrade(className) {
@@ -646,9 +598,10 @@ async function runAdminSummary() {
   
   if (!from || !to || from > to) { alert('Проверьте период'); return; }
   
+  lastAdminSummary = null;
   document.getElementById('adminSumOutput').innerHTML = '<div class="empty-state">Загрузка данных...</div>';
   const data = await loadAllDataForSummary();
-  if (!data) return;
+  if (!data) { document.getElementById('adminSumOutput').textContent = 'Не удалось загрузить данные. Повторите формирование.'; return; }
 
   let classes = Object.values(data).filter(c => {
     const grade = getClassGrade(c.name);
@@ -718,9 +671,10 @@ async function runElementarySummary() {
   const to = document.getElementById('elemTo').value;
   if (!from || !to || from > to) { alert('Проверьте период'); return; }
   
+  lastElemSummary = null;
   document.getElementById('elemOutput').innerHTML = '<div class="empty-state">Загрузка данных...</div>';
   const data = await loadAllDataForSummary();
-  if (!data) return;
+  if (!data) { document.getElementById('elemOutput').textContent = 'Не удалось загрузить данные. Повторите формирование.'; return; }
 
   const classes = Object.values(data).filter(c => {
     const grade = getClassGrade(c.name);
@@ -837,9 +791,10 @@ async function runHighSummary() {
   const to = document.getElementById('highTo').value;
   if (!from || !to || from > to) { alert('Проверьте период'); return; }
   
+  lastHighSummary = null;
   document.getElementById('highOutput').innerHTML = '<div class="empty-state">Загрузка данных...</div>';
   const data = await loadAllDataForSummary();
-  if (!data) return;
+  if (!data) { document.getElementById('highOutput').textContent = 'Не удалось загрузить данные. Повторите формирование.'; return; }
 
   const classes = Object.values(data).filter(c => {
     const grade = getClassGrade(c.name);
@@ -943,9 +898,10 @@ async function runYearlySummary() {
   const year = parseInt(document.getElementById('yearlyYear').value, 10);
   if (!year) return;
   
+  lastYearlySummary = null;
   document.getElementById('yearlyOutput').innerHTML = '<div class="empty-state">Загрузка данных...</div>';
   const data = await loadAllDataForSummary();
-  if (!data) return;
+  if (!data) { document.getElementById('yearlyOutput').textContent = 'Не удалось загрузить данные. Повторите формирование.'; return; }
 
   const classes = Object.values(data).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
   if (!classes.length) {

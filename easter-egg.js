@@ -2,7 +2,9 @@
   var NOV_JAN = true;
   var konamiBuffer = [];
   var konamiSeq = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
-  var turboRAF = null;
+  var CLICK_COUNT = 5;
+  var DISCO_WINDOW_MS = 2000;
+  var SLEIGH_WINDOW_MS = 2500;
 
   function inSeason() {
     if (!NOV_JAN) return true;
@@ -82,7 +84,7 @@
   }
 
   function onKonami() {
-    if (!inSeason()) return;
+    if (!inSeason() || document.body.classList.contains('ny-off')) return;
     turboSnow();
   }
 
@@ -100,7 +102,7 @@
   });
 
   var discoTimer = null;
-  var discoOn = false;
+
 
   function inDiscoSeason() {
     var m = new Date().getMonth();
@@ -124,77 +126,51 @@
   }
 
   window.toggleDisco = function() {
-    if (!inDiscoSeason()) return;
+    // Manual console invocation is available outside the calendar season.
     if (document.hidden) return;
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduce) {
       showDiscoBadge();
       return;
     }
-    discoOn = true;
+
     document.body.classList.add('disco');
     showDiscoBadge();
     clearTimeout(discoTimer);
     discoTimer = setTimeout(function () {
       document.body.classList.remove('disco');
-      discoOn = false;
+
     }, 10000);
   }
 
-  function attachDiscoWatcher() {
-    // Ищем элементы по приоритету: сначала чип класса, потом кнопка профиля, потом блок с кнопками
-    var targets = [
-      document.getElementById('uxClassIndicator'),
-      document.querySelector('.ux-profile-chip'),
-      document.querySelector('.ux-hero-actions')
-    ].filter(Boolean);
-
-    if (!targets.length) return;
-    
-    var clicks = [];
-    var timer = null;
-    
-    targets.forEach(function (target) {
-      target.style.pointerEvents = 'auto';
-      target.style.cursor = 'pointer';
-
-      target.addEventListener('click', function (e) {
-        // Не срабатываем, если кликнули по кнопке "Все присутствуют" внутри этого блока
-        if (e.target.closest('.ux-hero-primary')) return;
-        
-        if (!inDiscoSeason()) return;
-        clicks.push(Date.now());
-        if (clicks.length > 5) clicks.shift();
-        
-        if (clicks.length === 5 && (clicks[4] - clicks[0]) < 2000) {
-          clicks = [];
-          clearTimeout(timer);
-          window.toggleDisco(); // Вызываем глобальную функцию
-          return;
-        }
-        clearTimeout(timer);
-        timer = setTimeout(function () { clicks = []; }, 2200);
-      });
-    });
+  // One delegated listener handles dynamic children and never counts a click twice.
+  // Capture allows other handlers to stop propagation without breaking the egg.
+  var discoClicks = [], statsClicks = [];
+  function registerClick(buffer, timeWindow) {
+    var now = performance.now();
+    while (buffer.length && now - buffer[0] > timeWindow) buffer.shift();
+    buffer.push(now);
+    if (buffer.length < CLICK_COUNT) return false;
+    buffer.length = 0;
+    return true;
   }
+  document.addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.closest || document.hidden) return;
+    if (target.closest('#uxClassIndicator')) {
+      if (inDiscoSeason() && registerClick(discoClicks, DISCO_WINDOW_MS)) window.toggleDisco();
+      return;
+    }
+    if (target.closest('button, input, select, textarea, a, [contenteditable]')) return;
+    if (target.closest('.ux-summary-board, #stats') && inSleighSeason()) {
+      if (registerClick(statsClicks, SLEIGH_WINDOW_MS)) window.launchSleigh();
+    }
+  }, true);
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', attachDiscoWatcher);
-  } else {
-    attachDiscoWatcher();
-  }
-    function inSleighSeason() {
+  function inSleighSeason() {
     var d = new Date();
     var m = d.getMonth();
     return m === 11 || (m === 0 && d.getDate() <= 15);
-  }
-
-  function sleighDone() {
-    try { return sessionStorage.getItem('ee_sleigh_done') === '1'; } catch (e) { return false; }
-  }
-
-  window.markSleighDone = function()  {
-    try { sessionStorage.setItem('ee_sleigh_done', '1'); } catch (e) {}
   }
 
   function buildSleighOverlay() {
@@ -203,6 +179,7 @@
     overlay = document.createElement('div');
     overlay.id = 'eeSleighOverlay';
     overlay.className = 'sleigh-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML =
       '<div class="sleigh">' +
         '<div class="sleigh-reindeer">' +
@@ -240,23 +217,16 @@
     }, 4200);
   }
 
-    var statsClicks = [];
-  document.addEventListener('click', function (e) {
-    // Ищем блок статистики или его родителя
-    var statsBlock = e.target.closest('#stats') || e.target.closest('.ux-summary-board');
-    if (!statsBlock) return;
-    
-    if (!inSleighSeason()) return;
-    if (sleighDone()) return;
-    
-    var now = Date.now();
-    statsClicks.push(now);
-    statsClicks = statsClicks.filter(function (t) { return now - t <= 2500; });
-    
-    if (statsClicks.length >= 5) {
-      statsClicks = [];
-      markSleighDone();
-      launchSleigh();
-    }
+  function stopEffects() {
+    if (turboCleanup) turboCleanup();
+    clearTimeout(discoTimer);
+    document.body.classList.remove('disco');
+    var overlay = document.getElementById('eeSleighOverlay');
+    if (overlay) { clearTimeout(overlay._hideTimer); overlay.classList.remove('active'); }
+    discoClicks.length = 0; statsClicks.length = 0;
+  }
+  window.addEventListener('attendance:season-change', function (event) {
+    if (!event.detail.enabled) stopEffects();
   });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stopEffects(); });
 })();

@@ -4,6 +4,7 @@
   var LS_NEWYEAR = 'attendance_newyear_v1';
   var LS_LAST_DEC = 'attendance_newyear_last_dec_v1';
   var animation = 0;
+  var videoLoaded = false;
   var flakes = [];
   var canvas, context, video;
   var width = 0, height = 0, lastTime = 0;
@@ -46,11 +47,11 @@
   function sizeCanvas() {
     if (!canvas || !context) return;
     width = Math.max(1, window.innerWidth); height = Math.max(1, document.documentElement.clientHeight);
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var dpr = Math.min(narrow.matches ? 1 : 2, window.devicePixelRatio || 1);
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
     canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
     context.setTransform(dpr,0,0,dpr,0,0);
-    var count = Math.min(78, Math.max(18, Math.round(width / (narrow.matches ? 28 : 22))));
+    var count = Math.min(narrow.matches ? 28 : 78, Math.max(12, Math.round(width / (narrow.matches ? 28 : 22))));
     flakes = Array.from({length: count}, function () {
       return {x:Math.random()*width,y:Math.random()*height,r:.8+Math.random()*1.9,
         vy:.32+Math.random()*.75,vx:(Math.random()-.5)*.32,
@@ -81,15 +82,33 @@
     if (canvas && context) context.clearRect(0,0,canvas.width,canvas.height);
   }
   function startSnow() {
-    if (!canvas || isReduced() || document.hidden || animation) return;
+    if (!canvas || !context || !enabled() || isReduced() || document.hidden || animation) return;
     sizeCanvas(); lastTime=performance.now(); animation=requestAnimationFrame(frame);
   }
   function videoState() {
     if (!video) return;
-    var play = enabled() && !isReduced() && !document.hidden;
-    if (!play) { video.pause(); return; }
+    var allowed = enabled() && !isReduced() && !narrow.matches && !navigator.connection?.saveData;
+    if (!allowed) {
+      video.pause();
+      video.style.display = 'none';
+      if (videoLoaded) {
+        video.querySelectorAll('source').forEach(function (source) { source.removeAttribute('src'); });
+        video.removeAttribute('poster');
+        video.load();
+        videoLoaded = false;
+      }
+      return;
+    }
+    video.style.display = '';
+    if (document.hidden) { video.pause(); return; }
+    if (!videoLoaded) {
+      video.poster = 'school_emblem_assets/newyear-bg-poster.webp';
+      video.querySelectorAll('source[data-src]').forEach(function (source) { source.src = source.dataset.src; });
+      video.load();
+      videoLoaded = true;
+    }
     var promise = video.play();
-    if (promise && promise.catch) promise.catch(function () { /* poster is a safe fallback */ });
+    if (promise && promise.catch) promise.catch(function () { /* static poster is fallback */ });
   }
   function syncControls() {
     document.querySelectorAll('[data-season-toggle]').forEach(function (button) {
@@ -101,6 +120,8 @@
     // ОБНОВЛЯЕМ КНОПКУ В ШАПКЕ
     var headerBtn = document.getElementById('nyHeaderBtn');
     if (headerBtn) {
+      headerBtn.setAttribute('aria-pressed', String(enabled()));
+      headerBtn.setAttribute('aria-label', enabled() ? 'Выключить новогоднюю тему' : 'Включить новогоднюю тему');
       if (enabled()) {
         headerBtn.style.color = 'var(--primary)';
         headerBtn.style.background = 'rgba(var(--primary-rgb), 0.15)';
@@ -128,7 +149,7 @@
       
       buildGarland(); 
       startSnow(); 
-      if (video) video.style.display = '';
+
     } else {
       stopSnow();
       if (video) {
@@ -162,16 +183,17 @@
     if (currentSeasonKey()) save(LS_LAST_DEC,currentSeasonKey());
   }
   
-  var lastKnownWidth = window.innerWidth;
+  var lastKnownWidth = window.innerWidth, lastKnownHeight = document.documentElement.clientHeight;
   function resize() { 
-    if (window.innerWidth !== lastKnownWidth) {
-      lastKnownWidth = window.innerWidth;
+    if (window.innerWidth !== lastKnownWidth || document.documentElement.clientHeight !== lastKnownHeight) {
+      lastKnownWidth = window.innerWidth; lastKnownHeight = document.documentElement.clientHeight;
       if (enabled() && !isReduced()) sizeCanvas(); 
     }
   }
   window.addEventListener('resize',resize,{passive:true});
   if (viewport) viewport.addEventListener('resize',resize,{passive:true});
-  narrow.addEventListener('change',function(){if(enabled())buildGarland();});
+  narrow.addEventListener('change',function(){if(enabled()) { buildGarland(); sizeCanvas(); } videoState();});
+  if (navigator.connection?.addEventListener) navigator.connection.addEventListener('change', videoState);
   reduced.addEventListener('change',function(){if (isReduced()) stopSnow(); else if (enabled()) startSnow(); videoState();});
   document.addEventListener('visibilitychange',function(){ if (document.hidden) stopSnow(); else if (enabled()) startSnow(); videoState(); });
   

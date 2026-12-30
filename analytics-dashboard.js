@@ -4,6 +4,7 @@
   'use strict';
   const monthNames = ['Сен','Окт','Ноя','Дек','Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг'];
   let cache = null;
+  let requestVersion = 0;
   const $ = id => document.getElementById(id);
   const safe = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function initYear() {
@@ -91,14 +92,18 @@
     initYear();
     const panel = $('analyticsContent');
     if (!panel) return;
+    const version = ++requestVersion;
+    cache = null;
     panel.innerHTML = '<div class="analytics-panel">Загрузка данных из Supabase…</div>';
     try {
       // Reuses the existing report-module loader and its authorization policies.
       const data = await loadAllDataForSummary();
+      if (version !== requestVersion) return;
       if (!data) { panel.innerHTML = '<div class="analytics-panel">Не удалось получить данные. Проверьте права доступа и соединение.</div>'; return; }
       cache = data;
       render(cache);
     } catch (err) {
+      if (version !== requestVersion) return;
       panel.textContent = 'Не удалось построить аналитику: ' + (err && err.message ? err.message : String(err));
     }
   };

@@ -348,7 +348,7 @@ body.ny-off .ny-snow,
 body.ny-off .ny-video-bg,
 body.ny-off .ny-garland,
 body.ny-off .ny-wreath,
-body.ny-off .sleigh-overlay {
+body.ny-off .ee-turbo-snow {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
@@ -373,3 +373,65 @@ body.ny-off .sleigh-overlay {
   body.premium-app .sleigh-overlay { display: none !important; }
   body.premium-app.newyear { background: #fff !important; }
 }
+
+/* Easter eggs: restored missing styles, independent of Nova's layout. */
+#uxClassIndicator { cursor: pointer; pointer-events: auto; }
+body.premium-app.nova-ui.disco .ux-topbar,
+body.premium-app.nova-ui.disco .ux-class-indicator,
+body.premium-app.nova-ui.disco .ux-summary-board .stat {
+  animation: discoPanel 1.8s ease-in-out infinite !important;
+}
+@keyframes discoSpin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes discoHeader { 0%,100% { filter: hue-rotate(0); } 50% { filter: hue-rotate(60deg); } }
+@keyframes discoPanel { 0%,100% { box-shadow: inset 0 0 0 2px #56e1ce; } 50% { box-shadow: inset 0 0 0 2px #e6a3ff, 0 0 12px rgba(230,163,255,.5); } }
+@keyframes discoStat { 0%,100% { border-color:#56e1ce; } 50% { border-color:#e6a3ff; } }
+.ee-turbo-badge, .disco-badge {
+  position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%;
+  transform: translate(-50%, -12px); z-index: 1201; pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s, visibility .2s;
+  border: 1px solid #9deee1; border-radius: 12px; padding: 10px 16px;
+  color: #fff; background: #103751; font-weight: 800; text-align: center;
+  max-width: calc(100vw - 24px);
+}
+.ee-turbo-badge.show, .disco-badge.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+body.premium-app .sleigh-overlay { position: fixed; inset: 0; display: none; overflow: hidden; pointer-events: none; z-index: 1200; }
+body.premium-app .sleigh-overlay.active { display: block; }
+.sleigh-overlay .sleigh { position: absolute; top: 24%; left: 0; width: 260px; height: 110px; }
+.sleigh-overlay.active .sleigh { animation: eeSleighFlight 4.2s linear both; }
+@keyframes eeSleighFlight {
+  0% { transform: translate3d(-280px, 30px, 0) rotate(-5deg); }
+  40% { transform: translate3d(calc(40vw - 120px), -18px, 0) rotate(3deg); }
+  70% { transform: translate3d(calc(70vw - 100px), 10px, 0) rotate(-3deg); }
+  100% { transform: translate3d(calc(100vw + 280px), -35px, 0) rotate(4deg); }
+}
+.sleigh-overlay .sleigh-body { position:absolute; width:125px; height:44px; left:14px; top:56px; border-radius:10px 10px 40px 30px; background:#c32446; border:3px solid #f4cb70; }
+.sleigh-overlay .sleigh-runner { position:absolute; left:4px; top:94px; width:150px; height:14px; border-bottom:5px solid #f4cb70; border-radius:0 0 45px 20px; }
+.sleigh-overlay .santa { position:absolute; left:47px; top:2px; width:58px; height:70px; }
+.sleigh-overlay .santa-hat { position:absolute; top:0; left:7px; width:44px; height:27px; background:#de3350; border-radius:40px 30px 4px 4px; border-bottom:5px solid white; }
+.sleigh-overlay .santa-hat::after { content:''; position:absolute; top:0; right:-5px; width:12px; height:12px; border-radius:50%; background:#fff; }
+.sleigh-overlay .santa-face { position:absolute; left:15px; top:22px; width:29px; height:28px; border-radius:50%; background:#f6c6a0; }
+.sleigh-overlay .santa-beard { position:absolute; left:11px; top:36px; width:37px; height:28px; border-radius:10px 10px 50% 50%; background:#fff; z-index:2; }
+.sleigh-overlay .santa-body { position:absolute; left:5px; top:45px; width:48px; height:30px; background:#de3350; border-radius:15px; }
+.sleigh-overlay .sleigh-reindeer { position:absolute; left:160px; top:25px; width:90px; height:70px; }
+.sleigh-overlay .rn-body { position:absolute; top:27px; left:5px; width:62px; height:31px; border-radius:45%; background:#a76c3f; }
+.sleigh-overlay .rn-head { position:absolute; top:8px; left:54px; width:29px; height:28px; border-radius:40%; background:#b87b4b; transform:rotate(15deg); }
+.sleigh-overlay .rn-head::after { content:''; position:absolute; right:-6px; top:12px; width:11px; height:11px; border-radius:50%; background:#ed475d; }
+.sleigh-overlay .rn-antler { position:absolute; top:-7px; width:12px; height:24px; border-left:3px solid #f2d6a5; border-top:3px solid #f2d6a5; }
+.sleigh-overlay .rn-antler-l { left:58px; transform:rotate(-25deg); }
+.sleigh-overlay .rn-antler-r { left:73px; transform:rotate(25deg); }
+.sleigh-overlay .rn-legs { position:absolute; top:50px; left:12px; display:flex; gap:9px; }
+.sleigh-overlay .rn-legs i { width:5px; height:25px; background:#8b5334; border-radius:3px; animation: eeLeg .45s alternate infinite ease-in-out; transform-origin:top; }
+.sleigh-overlay .rn-legs i:nth-child(even) { animation-direction:alternate-reverse; }
+@keyframes eeLeg { from { transform:rotate(-22deg); } to { transform:rotate(28deg); } }
+.sleigh-overlay .sleigh-trail { position:absolute; top:75px; right:100%; display:flex; gap:12px; }
+.sleigh-overlay .sleigh-trail i { width:5px; height:5px; border-radius:50%; background:#ffe59c; box-shadow:0 0 8px #fff0a5; }
+@media (prefers-reduced-motion: reduce) {
+  body.premium-app.nova-ui.disco .ux-topbar,
+  body.premium-app.nova-ui.disco .ux-class-indicator,
+  body.premium-app.nova-ui.disco .ux-summary-board .stat,
+  body.premium-app.disco .side-brand, body.premium-app.disco .side-menu,
+  body.premium-app.disco .side-user, body.premium-app.disco .side-tools { animation:none !important; }
+  body.premium-app .sleigh-overlay { display:none !important; }
+  .ee-turbo-badge, .disco-badge { transition:none; }
+}
+@media print { body.premium-app .sleigh-overlay, .ee-turbo-badge, .disco-badge { display:none !important; } }

@@ -17,15 +17,15 @@
     <canvas aria-hidden="true" class="ny-snow" id="nySnow"></canvas>
     <canvas aria-hidden="true" class="ee-turbo-snow" id="eeTurboSnow"></canvas>
     <video aria-hidden="true" class="ny-video-bg" loop="" muted="" playsinline="" preload="none">
-        <source src="school_emblem_assets/newyear-bg.webm" type="video/webm" />
-        <source src="school_emblem_assets/newyear-bg.mp4" type="video/mp4" />
+        <source data-src="school_emblem_assets/newyear-bg.webm" type="video/webm" />
+        <source data-src="school_emblem_assets/newyear-bg.mp4" type="video/mp4" />
     </video>
     <div class="login-screen" id="loginScreen">
         <div class="login-card">
             <h1>Вход</h1>
             <p>Учёт посещаемости — для учителей</p>
-            <input autocomplete="username" id="loginEmail" placeholder="Email" type="email" />
-            <input autocomplete="current-password" id="loginPass" onkeydown="if(event.key==='Enter')doLogin()" placeholder="Пароль" type="password" />
+            <input autocomplete="username" id="loginEmail" aria-label="Электронная почта" placeholder="Email" type="email" />
+            <input autocomplete="current-password" id="loginPass" aria-label="Пароль" onkeydown="if(event.key==='Enter')doLogin()" placeholder="Пароль" type="password" />
             <button id="loginBtn" onclick="doLogin()">Войти</button>
             <div class="login-err" id="loginErr"></div>
         </div>
@@ -108,7 +108,7 @@
                     </div>
                     <div class="ux-topbar-actions">
                          <!-- НОВАЯ КНОПКА НОВОГОДНЕЙ ТЕМЫ -->
-  <button aria-label="Новогодняя тема" class="ux-icon-button" onclick="window.toggleNewYear()" title="Включить/выключить новогоднюю тему" type="button" id="nyHeaderBtn">
+  <button aria-label="Новогодняя тема" class="ux-icon-button" onclick="window.toggleNewYear()" title="Включить/выключить новогоднюю тему" type="button" id="nyHeaderBtn" aria-pressed="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 2L8 9h8L12 2zM12 7l-5 9h10l-5-9zM12 14l-7 10h14l-7-10z"/>
       <path d="M12 24v-2"/>
@@ -121,7 +121,7 @@
                         </button>
 
                         <div class="ux-profile-dropdown-wrap">
-                            <button class="ux-profile-chip" type="button" id="uxProfileTrigger" onclick="toggleProfileMenu()">
+                            <button class="ux-profile-chip" type="button" id="uxProfileTrigger" aria-controls="uxProfileMenu" aria-expanded="false" onclick="toggleProfileMenu()">
                                 <span class="ux-avatar">У</span>
                                 <span class="ux-profile-copy"><strong>Учитель</strong><small id="uxProfileEmail">Личный кабинет</small></span>
                                 <svg class="ux-profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -222,7 +222,7 @@
                                 <div class="file-bar">
                                     <div class="file-bar-left">
                                         <span class="status-dot connected" id="statusDot"></span>
-                                        <span id="saveStatus" style="font-size:13px; color:var(--muted); font-weight:600;">Готово к работе</span>
+                                        <span id="saveStatus" role="status" aria-live="polite" style="font-size:13px; color:var(--muted); font-weight:600;">Готово к работе</span><button type="button" class="btn-secondary" id="retrySaveBtn" hidden onclick="flushPendingSaves()">Повторить</button>
                                     </div>
                                 </div>
                             </div>
@@ -479,8 +479,10 @@
     <div class="modal-backdrop" id="modalBackdrop">
         <div class="modal">
             <h2>Редактировать список класса</h2>
-            <p class="hint">Введите ФИО учеников — по одному на строку.</p>
-            <textarea id="classListEditor" spellcheck="false"></textarea>
+            <p class="hint">Исправляйте ФИО в существующей строке. Для удаления отметьте конкретного ученика; его история может быть удалена.</p>
+            <div id="rosterExisting"></div>
+            <label for="classListEditor">Новые ученики (по одному на строку)</label>
+            <textarea id="classListEditor" spellcheck="false" rows="3"></textarea>
             <div class="modal-actions"><button class="btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Отмена</button><button class="btn-primary" onclick="saveClassList()">Сохранить</button></div>
         </div>
     </div>
@@ -513,7 +515,7 @@
         <div class="modal">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
                 <h2 id="statsTitle">Статистика ученика</h2>
-                <button class="btn-secondary" onclick="document.getElementById('studentStatsBackdrop').classList.remove('open')" style="padding:4px 8px; min-height:0;">✕</button>
+                <button class="btn-secondary" onclick="document.getElementById('studentStatsBackdrop').classList.remove('open')" aria-label="Закрыть статистику ученика" style="padding:4px 8px; min-height:0;">✕</button>
             </div>
             <div id="studentStatsContent"></div>
         </div>
@@ -531,6 +533,7 @@
     <div id="userEmail" style="display:none;"></div>
     <script src="easter-egg.js"></script>
     <script src="newyear.js"></script>
+    <script src="common.js"></script>
     <script src="app.js"></script>
     <script src="workspace-ui.js"></script>
     <script defer src="nova-experience.js"></script>

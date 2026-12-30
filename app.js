@@ -8,7 +8,16 @@ let selectedDocIntervals = new Set();
 let currentUser = null;
 let currentClassId = null;
 let studentIds = [];
-let saveTimer = null;
+const saveTimers = new Map();
+const dirtyDays = new Map();
+let saveRevision = 0;
+let rosterSaving = false;
+let activeBatches = 0;
+let flushingSaves = false;
+let loggingOut = false;
+const SAVE_DEBOUNCE_MS = 500;
+const UNDO_LIMIT = 20;
+const DOCUMENT_OVERDUE_DAYS = 15;
 let undoStack = [];
 let searchQuery = '';
 let selectedStudents = new Set();
@@ -42,8 +51,7 @@ const MEDICAL_REASONS = {
 
 const LS_THEME = 'attendance_theme_v1';
 const LS_ACCENT = 'attendance_accent_v1';
-const REPORT_CONSECUTIVE_DAYS = 3;
-const REPORT_LONG_ABSENCE_DAYS = 5;
+const { todayStr, formatDate, formatDateRu, dateRange, dowOf, escapeHtml, readPages, errorMessage, REPORT_CONSECUTIVE_DAYS, REPORT_LONG_ABSENCE_DAYS } = window.AttendanceCommon;
 
 let students = [];
 let absences = {};
@@ -75,39 +83,7 @@ function defaultQuarters() {
   ];
 }
 
-function todayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
 
-function formatDate(d) {
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
-
-function formatDateRu(str) {
-  if (!str) return '';
-  const [y, m, d] = str.split('-');
-  return `${d}.${m}.${y}`;
-}
-
-function dateRange(from, to) {
-  const res = [];
-  let cur = new Date(from + 'T00:00:00');
-  const end = new Date(to + 'T00:00:00');
-  while (cur <= end) {
-    res.push(formatDate(cur));
-    cur.setDate(cur.getDate() + 1);
-  }
-  return res;
-}
-
-function dowOf(str) {
-  return new Date(str + 'T00:00:00').getDay();
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-}
 
 function getSpecialDay(dateStr) {
   return specialDays.find(s => s.date === dateStr);
@@ -223,15 +199,25 @@ async function doLogin() {
 }
 
 async function doLogout() {
-  await sb.auth.signOut();
-  clearTimeout(saveTimer); clearTimeout(searchDebounce);
-  saveTimer = null; searchDebounce = null;
+  if (loggingOut || rosterSaving) return;
+  loggingOut = true;
+  const container = document.querySelector('.container');
+  container.inert = true;
+  try {
+    if (!await flushPendingSaves()) { toast('Есть несохранённые изменения. Повторите сохранение перед выходом.'); return; }
+    const { error } = await sb.auth.signOut();
+    if (error) { toast(errorMessage(error)); return; }
+  } catch (error) { toast(errorMessage(error)); return; }
+  finally { loggingOut = false; container.inert = false; }
+  clearTimeout(searchDebounce); searchDebounce = null;
   currentUser = null; currentClassId = null; studentIds = []; students = []; absences = {}; studentNotes = {};
+  selectedDocIntervals.clear(); currentDocDateTarget = null;
   undoStack = []; searchQuery = ''; selectedStudents.clear(); expandedRows.clear();
   schedule = { 0:0, 1:7, 2:7, 3:7, 4:7, 5:7, 6:0 }; excludedDates = []; specialDays = []; quarters = []; className = '';
   classGroups = []; studentGroups = {}; studentHomeschooled = {}; isProfiled = false;
   lastReport1 = null; lastReport2 = null;
   activeSaves = 0; lastSaveError = false; saveChains.clear();
+  for (const id of ['report1Output','report2Output','yearOutput','documentsListTbody','tbody']) { const el = document.getElementById(id); if (el) el.replaceChildren(); }
   statusDot.className = 'status-dot connected'; saveStatus.textContent = '';
   const selectAll = document.getElementById('selectAll'); if (selectAll) selectAll.checked = false;
   updateBulkPanel(); updateHeader();
@@ -271,7 +257,11 @@ async function afterLogin(user) {
   currentClassId = classRow.id;
   className = classRow.name || '';
 
-  await loadAll();
+  if (!await loadAll()) {
+    document.getElementById('loginErr').textContent = 'Не удалось полностью загрузить журнал. Повторите вход.';
+    currentClassId = null;
+    return;
+  }
 
   document.getElementById('loginScreen').style.display = 'none';
   document.querySelector('.container').style.display = '';
@@ -297,10 +287,10 @@ async function afterLogin(user) {
 async function loadAll() {
   statusDot.className = 'status-dot connected';
 
-  const { data: st, error: stErr } = await sb.from('students').select('id, full_name, position, note, group_id, is_homeschooled').eq('class_id', currentClassId).order('position');
+  const { data: st, error: stErr } = await readPages(() => sb.from('students').select('id, full_name, position, note, group_id, is_homeschooled').eq('class_id', currentClassId).order('position').order('id'));
   if (stErr) {
     toast('Ошибка загрузки учеников: ' + stErr.message);
-    students = []; studentIds = []; studentNotes = {}; studentGroups = {}; studentHomeschooled = {};
+    return false;
   } else {
     students = (st || []).map(r => r.full_name);
     studentIds = (st || []).map(r => r.id);
@@ -314,8 +304,8 @@ async function loadAll() {
 
   absences = {};
   if (studentIds.length) {
-    const { data: ab, error: abErr } = await sb.from('absences').select('*').in('student_id', studentIds);
-    if (abErr) { toast('Ошибка загрузки пропусков: ' + abErr.message); } 
+    const { data: ab, error: abErr } = await readPages(() => sb.from('absences').select('*').in('student_id', studentIds).order('id'));
+    if (abErr) { toast('Ошибка загрузки пропусков: ' + errorMessage(abErr)); return false; } 
     else {
       const idToIdx = new Map();
       studentIds.forEach((id, i) => idToIdx.set(String(id), i));
@@ -336,7 +326,7 @@ async function loadAll() {
   }
 
   const { data: cfg, error: cfgErr } = await sb.from('class_settings').select('*').eq('class_id', currentClassId).maybeSingle();
-  if (cfgErr) { toast('Ошибка загрузки настроек: ' + cfgErr.message); } 
+  if (cfgErr) { toast('Ошибка загрузки настроек: ' + errorMessage(cfgErr)); return false; } 
   else if (cfg) {
     schedule = cfg.schedule || schedule;
     quarters = (Array.isArray(cfg.quarters) && cfg.quarters.length === 4) ? cfg.quarters : defaultQuarters();
@@ -348,90 +338,138 @@ async function loadAll() {
   if (!quarters.length) quarters = defaultQuarters();
   if (!Object.keys(schedule).length) schedule = { 0:0, 1:7, 2:7, 3:7, 4:7, 5:7, 6:0 };
 
-  const { data: grps } = await sb.from('class_groups').select('*').eq('class_id', currentClassId);
+  const { data: grps, error: groupError } = await readPages(() => sb.from('class_groups').select('*').eq('class_id', currentClassId).order('id'));
+  if (groupError) { toast('Ошибка загрузки групп: ' + errorMessage(groupError)); return false; }
   classGroups = grps || [];
+  return true;
 }
 
 let activeSaves = 0;
 let lastSaveError = false;
 const saveChains = new Map();
-
-function beginSave() {
-  activeSaves++; lastSaveError = false;
-  statusDot.className = 'status-dot saving'; saveStatus.textContent = 'Сохранение...';
+function refreshSaveStatus() {
+  const retry = document.getElementById('retrySaveBtn');
+  if (retry) retry.hidden = activeSaves > 0 || activeBatches > 0 || flushingSaves || !dirtyDays.size;
+  if (activeSaves || activeBatches || flushingSaves) { statusDot.className = 'status-dot saving'; saveStatus.textContent = 'Сохранение...'; }
+  else if (dirtyDays.size) {
+    statusDot.className = lastSaveError ? 'status-dot save-error' : 'status-dot saving';
+    saveStatus.textContent = lastSaveError ? 'Ошибка: изменения не сохранены' : 'Есть несохранённые изменения';
+  } else {
+    statusDot.className = 'status-dot connected';
+    saveStatus.textContent = '✓ Сохранено';
+  }
 }
-
+function beginSave() { activeSaves++; refreshSaveStatus(); }
 function endSave(ok) {
   activeSaves = Math.max(0, activeSaves - 1);
   if (!ok) lastSaveError = true;
-  if (activeSaves === 0) {
-    statusDot.className = 'status-dot connected';
-    if (lastSaveError) { saveStatus.textContent = 'Ошибка'; } 
-    else {
-      saveStatus.textContent = '✓ Сохранено';
-      setTimeout(() => { if (saveStatus.textContent === '✓ Сохранено' && activeSaves === 0) saveStatus.textContent = ''; }, 2000);
-    }
-    lastSaveError = false;
-  }
+  else if (!dirtyDays.size) lastSaveError = false;
+  refreshSaveStatus();
 }
-
 async function saveAbsencesForDay(day) {
-  if (!currentClassId || !studentIds.length) return;
+  if (!currentClassId || !currentUser || !day) return false;
+  if (saveTimers.has(day)) { clearTimeout(saveTimers.get(day)); saveTimers.delete(day); }
+  const revision = ++saveRevision;
+  dirtyDays.set(day, revision);
+  const ids = studentIds.slice();
+  const data = structuredClone(absences[day] || {});
+  const classId = currentClassId, userId = currentUser.id;
   const prev = saveChains.get(day) || Promise.resolve();
-  const next = prev.catch(() => {}).then(() => doSaveAbsencesForDay(day));
+  const next = prev.catch(() => false).then(async () => {
+    if (currentClassId !== classId || currentUser?.id !== userId) return false;
+    beginSave();
+    let ok = false;
+    try {
+      await doSaveAbsencesForDay(day, ids, data);
+      ok = true;
+      if (dirtyDays.get(day) === revision) dirtyDays.delete(day);
+      return true;
+    } catch (error) {
+      console.warn('Ошибка сохранения посещаемости', error?.code || 'network');
+      toast('Ошибка сохранения: ' + errorMessage(error));
+      return false;
+    } finally { endSave(ok); }
+  });
   saveChains.set(day, next);
+  refreshSaveStatus();
   try { return await next; } finally { if (saveChains.get(day) === next) saveChains.delete(day); }
 }
-
-async function doSaveAbsencesForDay(day) {
-  beginSave();
-  try {
-    const dayData = absences[day] || {};
-    const { data: existing, error: fetchError } = await sb.from('absences').select('id, student_id').eq('date', day).in('student_id', studentIds);
-    if (fetchError) { console.warn(fetchError); toast('Ошибка загрузки данных: ' + fetchError.message); endSave(false); return; }
-
-    const existingByStudent = {};
-    (existing || []).forEach(e => { existingByStudent[String(e.student_id)] = e.id; });
-
-    const toDelete = [], toUpsert = [];
-    studentIds.forEach((sid, idx) => {
-      const a = dayData[idx];
-      const key = String(sid);
-      if (!a) { if (existingByStudent[key]) toDelete.push(existingByStudent[key]); } 
-      else {
-        toUpsert.push({
-          student_id: sid, date: day, reason: a.reason,
-          is_full_day: a.full !== false,
-          lesson_from: a.full === false ? a.from : null,
-          lesson_to: a.full === false ? a.to : null,
-          comment: a.comment || null,
-          medical_reason: a.reason === 'medical' ? (a.medical_reason || null) : null,
-          is_document_provided: a.doc || false,
-          document_date: a.docDate || null, // <--- ДОБАВИЛ
-          is_document_archived: a.archived || false
-        });
-      }
-    });
-
-    if (toDelete.length) { const { error } = await sb.from('absences').delete().in('id', toDelete); if (error) throw error; }
-    if (toUpsert.length) { const { error } = await sb.from('absences').upsert(toUpsert, { onConflict: 'student_id,date' }); if (error) throw error; }
-    endSave(true);
-  } catch (e) { console.warn(e); toast('Ошибка сохранения: ' + e.message); endSave(false); }
+async function doSaveAbsencesForDay(day, ids, dayData) {
+  if (!ids.length) return;
+  const existing = await AttendanceCommon.fetchAllPages(() => sb.from('absences').select('id, student_id').eq('date', day).in('student_id', ids).order('id'));
+  const existingByStudent = new Map(existing.map(e => [String(e.student_id), e.id]));
+  const toDelete = [], toUpsert = [];
+  ids.forEach((sid, idx) => {
+    const a = dayData[idx];
+    if (!a) { if (existingByStudent.has(String(sid))) toDelete.push(existingByStudent.get(String(sid))); return; }
+    toUpsert.push({ student_id: sid, date: day, reason: a.reason,
+      is_full_day: a.full !== false, lesson_from: a.full === false ? a.from : null,
+      lesson_to: a.full === false ? a.to : null, comment: a.comment || null,
+      medical_reason: a.reason === 'medical' ? (a.medical_reason || null) : null,
+      is_document_provided: a.doc || false, document_date: a.docDate || null,
+      is_document_archived: a.archived || false });
+  });
+  // Write replacements before destructive operations. Still not a transaction.
+  if (toUpsert.length) {
+    const { data, error } = await sb.from('absences').upsert(toUpsert, { onConflict: 'student_id,date' }).select('id');
+    if (error) throw error;
+    if (data?.length !== toUpsert.length) throw new Error('Не все записи сохранены');
+  }
+  if (toDelete.length) {
+    const { data, error } = await sb.from('absences').delete().in('id', toDelete).select('id');
+    if (error) throw error;
+    if (data?.length !== toDelete.length) throw new Error('Не все записи удалены');
+  }
 }
+async function saveDays(days) {
+  const unique = [...new Set(days)];
+  if (!unique.length) return true;
+  unique.forEach(day => { if (!dirtyDays.has(day)) dirtyDays.set(day, ++saveRevision); });
+  activeBatches++;
+  refreshSaveStatus();
+  let ok = true;
+  try {
+    // Limit concurrent requests for bulk document / interval changes.
+    for (let i = 0; i < unique.length; i += 4) {
+      const results = await Promise.all(unique.slice(i, i + 4).map(saveAbsencesForDay));
+      if (results.some(result => !result)) ok = false;
+    }
+  } finally { activeBatches--; refreshSaveStatus(); }
+  if (!ok) toast('Сохранено не всё. Повторите сохранение в журнале.');
+  return ok;
+}
+async function flushPendingSaves() {
+  if (activeBatches || flushingSaves) { toast('Дождитесь окончания текущего сохранения'); return false; }
+  flushingSaves = true;
+  refreshSaveStatus();
+  try {
+    for (const timer of saveTimers.values()) clearTimeout(timer);
+    saveTimers.clear();
+    await Promise.all([...saveChains.values()]);
+    const ok = await saveDays([...dirtyDays.keys()]);
+    return ok && !dirtyDays.size && !saveChains.size;
+  } finally { flushingSaves = false; refreshSaveStatus(); }
+}
+window.addEventListener('beforeunload', event => {
+  if (dirtyDays.size || saveChains.size || rosterSaving || activeBatches) { event.preventDefault(); event.returnValue = ''; }
+});
 
 async function logAction(action) {
-  try { await sb.from('logs').insert({ user_id: currentUser.id, action }); } catch (e) {}
+  try { const { error } = await sb.from('logs').insert({ user_id: currentUser.id, action }); if (error) console.warn('Журнал действий не записан', error.code); } catch (_) { console.warn('Журнал действий недоступен'); }
 }
 
 function persistChange(desc = '') {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveAbsencesForDay(dateInput.value), 500);
+  const day = dateInput.value;
+  if (saveTimers.has(day)) clearTimeout(saveTimers.get(day));
+  dirtyDays.set(day, ++saveRevision);
+  saveTimers.set(day, setTimeout(() => saveAbsencesForDay(day), SAVE_DEBOUNCE_MS));
+  refreshSaveStatus();
   if (desc) logAction(desc);
 }
 
 function pushUndo(desc) {
   undoStack.push({ date: dateInput.value, data: structuredClone(absences[dateInput.value] || {}), desc });
-  if (undoStack.length > 20) undoStack.shift();
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
 }
 
 async function undoLast() {
@@ -440,7 +478,7 @@ async function undoLast() {
   if (state.type === 'interval') {
     const restoredDates = state.dates || [];
     for (const item of restoredDates) absences[item.date] = structuredClone(item.data || {});
-    for (const item of restoredDates) await saveAbsencesForDay(item.date);
+    if (!await saveDays(restoredDates.map(item => item.date))) { render(); return; }
     const restoredDateSet = new Set(restoredDates.map(item => item.date));
     if (!restoredDateSet.has(dateInput.value) && restoredDates.length) {
       dateInput.value = restoredDates[0].date; expandedRows.clear(); selectedStudents.clear();
@@ -449,7 +487,7 @@ async function undoLast() {
   } else {
     absences[state.date] = state.data;
     if (dateInput.value !== state.date) dateInput.value = state.date;
-    await saveAbsencesForDay(state.date);
+    if (!await saveAbsencesForDay(state.date)) { render(); return; }
   }
   render(); toast(`Отменено: ${state.desc}`);
 }
@@ -459,7 +497,7 @@ function updateHeader() {
   const classEl = document.getElementById('sideClassName');
   if (classEl) classEl.textContent = safeClass ? `${safeClass} класс` : 'Класс не указан';
   const uxChip = document.getElementById('uxClassIndicator');
-  if (uxChip) uxChip.innerHTML = '<span class="ux-indicator-dot"></span>' + (safeClass ? `${safeClass} класс` : 'Класс не указан');
+  if (uxChip) uxChip.innerHTML = '<span class="ux-indicator-dot"></span>' + (safeClass ? `${escapeHtml(safeClass)} класс` : 'Класс не указан');
   document.title = safeClass ? `Посещаемость ${safeClass}` : 'Посещаемость';
 }
 
@@ -648,7 +686,7 @@ function render() {
     tr.innerHTML = `
       <td><input type="checkbox" class="chk-student" data-index="${i}" ${selectedStudents.has(i) ? 'checked' : ''}></td>
       <td style="color:var(--muted);font-weight:600;">${i + 1}</td>
-      <td class="student-name"><span class="name-text" data-index="${i}">${escapeHtml(name)}</span>${noteIcon}<button class="btn-quick-interval" data-index="${i}" title="Добавить интервал">📅</button></td>
+      <td class="student-name"><span class="name-text" data-index="${i}">${escapeHtml(name)}</span>${noteIcon}<button class="btn-quick-interval" data-index="${i}" aria-label="Добавить интервал" title="Добавить интервал">📅</button></td>
       <td>${statusHtml}</td>
       <td>${selectHtml}</td>`;
     frag.appendChild(tr);
@@ -727,9 +765,9 @@ async function copyToWeek() {
   }
   if (!daysToCopy.length) { toast('В ближайшие 5 дней нет учебных дней'); return; }
   undoStack.push({ type: 'interval', desc: 'Копирование на 5 дней', dates: savedStates });
-  if (undoStack.length > 20) undoStack.shift();
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   for (const str of daysToCopy) absences[str] = structuredClone(yData);
-  render(); await Promise.all(daysToCopy.map(saveAbsencesForDay));
+  render(); if (!await saveDays(daysToCopy)) return;
   logAction(`Копирование на 5 дней с ${formatDateRu(dateInput.value)}`);
   toast(`Скопировано на ${daysToCopy.length} учебных дней`);
 }
@@ -1023,7 +1061,7 @@ async function saveInterval() {
 
   const desc = `Интервал для ${students[idx]} (${formatDateRu(from)}–${formatDateRu(to)})`;
   undoStack.push({ type: 'interval', desc, dates: affected.map(date => ({ date, data: structuredClone(absences[date] || {}) })) });
-  if (undoStack.length > 20) undoStack.shift();
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
 
   for (const d of affected) {
     if (!absences[d]) absences[d] = {};
@@ -1037,7 +1075,7 @@ async function saveInterval() {
     };
   }
   closeIntervalModal(); expandedRows.clear(); selectedStudents.clear(); updateBulkPanel(); render();
-  for (const d of affected) await saveAbsencesForDay(d);
+  if (!await saveDays(affected)) return;
   logAction(desc); toast(`Добавлено ${affected.length} дн.`);
 }
 
@@ -1053,9 +1091,9 @@ function setReason(idx, reason) {
   const prev = absences[d][idx];
   if (!reason) { delete absences[d][idx]; } 
   else if (prev && prev.reason && prev.full === false) {
-    absences[d][idx] = { reason, full: false, from: prev.from, to: prev.to, comment: prev.comment, medical_reason: reason === 'medical' ? (prev.medical_reason || '') : '', doc: prev.doc || false, archived: prev.archived || false };
+    absences[d][idx] = { reason, full: false, from: prev.from, to: prev.to, comment: prev.comment, medical_reason: reason === 'medical' ? (prev.medical_reason || '') : '', doc: prev.doc || false, docDate: prev.docDate || null, archived: prev.archived || false };
   } else {
-    absences[d][idx] = { reason, full: true, comment: prev ? prev.comment : '', medical_reason: reason === 'medical' ? (prev?.medical_reason || '') : '', doc: prev?.doc || false, archived: prev?.archived || false };
+    absences[d][idx] = { reason, full: true, comment: prev ? prev.comment : '', medical_reason: reason === 'medical' ? (prev?.medical_reason || '') : '', doc: prev?.doc || false, docDate: prev?.docDate || null, archived: prev?.archived || false };
   }
   persistChange(`${formatDateRu(d)}: ${students[idx]} — ${REASONS[reason]?.label || 'Присутствует'}`);
 }
@@ -1069,9 +1107,9 @@ function setPartial(idx, from, to) {
   const fOk = Number.isFinite(from) && from >= 1;
   const tOk = Number.isFinite(to) && to >= 1 && to >= from;
   if (!fOk || !tOk || (lessonsToday > 0 && from === 1 && to === lessonsToday)) {
-    absences[d][idx] = { reason: cur.reason, full: true, comment: cur.comment || '', medical_reason: cur.medical_reason || '', doc: cur.doc || false, archived: cur.archived || false };
+    absences[d][idx] = { reason: cur.reason, full: true, comment: cur.comment || '', medical_reason: cur.medical_reason || '', doc: cur.doc || false, docDate: cur.docDate || null, archived: cur.archived || false };
   } else {
-    absences[d][idx] = { reason: cur.reason, full: false, from, to, comment: cur.comment || '', medical_reason: cur.medical_reason || '', doc: cur.doc || false, archived: cur.archived || false };
+    absences[d][idx] = { reason: cur.reason, full: false, from, to, comment: cur.comment || '', medical_reason: cur.medical_reason || '', doc: cur.doc || false, docDate: cur.docDate || null, archived: cur.archived || false };
   }
   persistChange();
 }
@@ -1095,79 +1133,97 @@ function setDocumentStatus(idx, isChecked) {
   const d = dateInput.value;
   if (!absences[d]?.[idx]) return;
   absences[d][idx].doc = isChecked;
+  if (!isChecked) absences[d][idx].docDate = null;
   persistChange();
 }
 
 function openEditList() {
-  // Показываем предупреждение перед открытием
-  const warningText = 
-    "⚠️ ВНИМАНИЕ ПЕРЕД РЕДАКТИРОВАНИЕМ:\n\n" +
-    "1. Если вы удалите строку с учеником, он БУДЕТ УДАЛЕН ИЗ БАЗЫ вместе со всеми его пропусками.\n" +
-    "2. Если ученик просто перевелся в другой класс или школу, убедитесь, что вы сделали бэкап, или не удаляйте его, если хотите сохранить историю (но лучше удалить, если он больше не в вашем классе).\n" +
-    "3. Исправляйте опечатки прямо в строке, НЕ удаляя и не создавая ученика заново, иначе история пропадет.\n\n" +
-    "Вы уверены, что хотите продолжить?";
-    
-  if (!confirm(warningText)) {
-    return; // Если нажали "Отмена", ничего не делаем
-  }
-
-  // Если нажали "ОК", открываем модалку
-  document.getElementById('classListEditor').value = students.join('\n');
+  if (rosterSaving || activeBatches || flushingSaves || loggingOut) { toast('Дождитесь окончания текущего сохранения'); return; }
+  const list = document.getElementById('rosterExisting');
+  list.replaceChildren();
+  students.forEach((name, i) => {
+    const row = document.createElement('div');
+    row.className = 'roster-edit-row'; row.dataset.studentId = String(studentIds[i]);
+    const input = document.createElement('input');
+    input.type = 'text'; input.value = name; input.className = 'roster-name';
+    input.setAttribute('aria-label', `ФИО ученика ${i + 1}`);
+    const label = document.createElement('label');
+    const remove = document.createElement('input'); remove.type = 'checkbox'; remove.className = 'roster-delete';
+    remove.addEventListener('change', () => { input.disabled = remove.checked; });
+    label.append(remove, document.createTextNode(' Удалить'));
+    row.append(input, label); list.append(row);
+  });
+  document.getElementById('classListEditor').value = '';
   document.getElementById('modalBackdrop').classList.add('open');
 }
-
 async function saveClassList() {
-  const lines = document.getElementById('classListEditor').value.split('\n').map(s => s.trim()).filter(Boolean);
-  if (!lines.length) { alert('Список пуст'); return; }
-
-  const { data: existing, error: exErr } = await sb.from('students').select('id, position').eq('class_id', currentClassId).order('position');
-  if (exErr) { toast('Ошибка загрузки списка: ' + exErr.message); return; }
-  
-  const existingByPos = {};
-  (existing || []).forEach(e => { existingByPos[e.position] = e.id; });
-
-  const toUpdate = [], toInsert = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (existingByPos[i]) toUpdate.push({ id: existingByPos[i], class_id: currentClassId, full_name: lines[i], position: i });
-    else toInsert.push({ class_id: currentClassId, full_name: lines[i], position: i });
-  }
-
-  const extras = (existing || []).filter(e => e.position >= lines.length).map(e => e.id);
-
+  if (rosterSaving || activeBatches || flushingSaves || loggingOut) return;
+  const rows = Array.from(document.querySelectorAll('#rosterExisting .roster-edit-row'));
+  const retained = rows.filter(row => !row.querySelector('.roster-delete').checked);
+  const removed = rows.filter(row => row.querySelector('.roster-delete').checked);
+  const names = document.getElementById('classListEditor').value.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!retained.length && !names.length) { alert('Список пуст'); return; }
+  if (retained.some(row => !row.querySelector('.roster-name').value.trim())) { alert('Укажите ФИО или отметьте строку на удаление'); return; }
+  if (removed.length && !confirm(`Удалить ${removed.length} учеников? История пропусков может быть удалена безвозвратно. Продолжить?`)) return;
+  rosterSaving = true;
+  const modal = document.getElementById('modalBackdrop');
+  const controls = Array.from(modal.querySelectorAll('button, input, textarea'));
+  const oldDisabled = controls.map(el => el.disabled);
+  controls.forEach(el => { el.disabled = true; });
   try {
-    if (toUpdate.length) { const { error } = await sb.from('students').upsert(toUpdate); if (error) throw error; }
-    if (toInsert.length) { const { error } = await sb.from('students').insert(toInsert); if (error) throw error; }
-    if (extras.length) { const { error } = await sb.from('students').delete().in('id', extras); if (error) throw error; }
-  } catch (e) { toast('Ошибка сохранения списка: ' + e.message); return; }
-
-  document.getElementById('modalBackdrop').classList.remove('open');
-  
-  // ЖЕСТКАЯ ОЧИСТКА ВСЕХ ДАННЫХ
-  absences = {}; 
-  students = [];
-  studentIds = [];
-  studentNotes = {};
-  studentGroups = {};
-  studentHomeschooled = {};
-  expandedRows.clear();
-  selectedStudents.clear();
-  
-  await loadAll(); // Заново качаем всё из базы
-  updateBulkPanel(); 
-  render();
-  toast('Список сохранён'); logAction('Изменён список класса');
+    if (!await flushPendingSaves()) { toast('Сначала сохраните все изменения журнала'); return; }
+    const classId = currentClassId;
+    const existing = await AttendanceCommon.fetchAllPages(() => sb.from('students').select('id, full_name, position').eq('class_id', classId).order('position').order('id'));
+    if (existing.length !== rows.length || existing.some((r,i) => String(r.id) !== rows[i].dataset.studentId || r.full_name !== students[i])) {
+      alert('Список изменился в другой вкладке. Перезагрузите страницу перед редактированием.'); return;
+    }
+    const byId = new Map(existing.map(row => [String(row.id), row]));
+    // Avoid position conflicts: append new students at free positions; do not renumber existing IDs.
+    let position = existing.reduce((max, row) => Math.max(max, Number(row.position) || 0), -1) + 1;
+    for (const row of retained) {
+      const old = byId.get(row.dataset.studentId);
+      const full_name = row.querySelector('.roster-name').value.trim();
+      if (full_name === old.full_name) continue;
+      const { data, error } = await sb.from('students').update({ full_name }).eq('class_id', classId).eq('id', old.id).select('id');
+      if (error) throw error;
+      if (data?.length !== 1) throw new Error('Не удалось изменить ученика');
+    }
+    if (names.length) {
+      const payload = names.map(full_name => ({ class_id: classId, full_name, position: position++ }));
+      const { data, error } = await sb.from('students').insert(payload).select('id');
+      if (error) throw error;
+      if (data?.length !== payload.length) throw new Error('Не все ученики добавлены');
+    }
+    if (removed.length) {
+      const ids = removed.map(row => byId.get(row.dataset.studentId).id);
+      const { data, error } = await sb.from('students').delete().eq('class_id', classId).in('id', ids).select('id');
+      if (error) throw error;
+      if (data?.length !== ids.length) throw new Error('Не все ученики удалены');
+    }
+    modal.classList.remove('open');
+    undoStack = []; expandedRows.clear(); selectedStudents.clear(); selectedDocIntervals.clear(); currentDocDateTarget = null;
+    lastReport1 = null; lastReport2 = null;
+    for (const id of ['report1Output','report2Output','yearOutput']) { const el = document.getElementById(id); if (el) el.textContent = 'Сформируйте отчёт заново'; }
+    if (!await loadAll()) throw new Error('Не удалось повторно загрузить данные');
+    updateBulkPanel(); render(); loadSettingsForm(); renderDocumentsList();
+    toast('Список сохранён'); logAction('Изменён список класса');
+  } catch (error) {
+    // Several REST requests are not atomic; do not allow editing stale index-based state.
+    modal.classList.remove('open');
+    document.querySelector('.container').style.display = 'none';
+    document.getElementById('loginScreen').style.display = 'flex';
+    document.getElementById('loginErr').textContent = 'Список мог сохраниться частично: ' + errorMessage(error) + ' Повторите вход для сверки.';
+    currentClassId = null;
+    undoStack = []; selectedStudents.clear(); selectedDocIntervals.clear();
+  } finally {
+    rosterSaving = false; controls.forEach((el, i) => { el.disabled = oldDisabled[i]; });
+  }
 }
 
 function getEducationDays(from, to) { return dateRange(from, to).filter(d => isEducationDay(d)); }
 
 function maxConsecutiveFull(idx, eduDays, reason = null) {
-  let max = 0, cur = 0;
-  for (const d of eduDays) {
-    const a = absences[d]?.[idx];
-    const match = a && a.full && (!reason || a.reason === reason);
-    if (match) { cur++; if (cur > max) max = cur; } else cur = 0;
-  }
-  return max;
+  return AttendanceCommon.maxConsecutiveFull(absences, idx, eduDays, reason);
 }
 
 function countDaysWithReason(idx, eduDays, reason) {
@@ -1180,45 +1236,7 @@ function countDaysWithReason(idx, eduDays, reason) {
 }
 
 function buildReport1(from, to, eduDays) {
-  // Список причин, которые считаются "Уважительными с документами"
-  const RESP_REASONS = ['parents_family', 'survey', 'sport', 'cultural', 'ozdorovlenie'];
-
-  const analysis = students.map((name, idx) => {
-    const healthAdminMax = Math.max(maxConsecutiveFull(idx, eduDays, 'health_admin'), maxConsecutiveFull(idx, eduDays, 'parents_health'));
-    
-    // Считаем, сколько ВСЕГО полных дней ученик пропустил по уважительным причинам
-    let totalRespDays = 0;
-    for (const d of eduDays) {
-      const a = absences[d]?.[idx];
-      if (a && a.full && RESP_REASONS.includes(a.reason)) {
-        totalRespDays++;
-      }
-    }
-
-    return {
-      name,
-      anyMax: maxConsecutiveFull(idx, eduDays),
-      medMax: maxConsecutiveFull(idx, eduDays, 'medical'),
-      healthAdminMax: healthAdminMax,
-      respTotalDays: totalRespDays, // <--- НОВОЕ ПОЛЕ
-      norespMax: maxConsecutiveFull(idx, eduDays, 'norespect'),
-      otherMax: maxConsecutiveFull(idx, eduDays, 'other')
-    };
-  });
-
-  const f = pred => analysis.filter(pred).map(a => a.name);
-
-  return {
-    from, to,
-    total: students.length,
-    s3plus: f(a => a.anyMax >= REPORT_CONSECUTIVE_DAYS),
-    med4: f(a => a.medMax >= REPORT_CONSECUTIVE_DAYS),
-    healthAdmin4: f(a => a.healthAdminMax >= REPORT_CONSECUTIVE_DAYS),
-    // В уважительные попадают те, у кого СУММА дней по всем этим причинам >= 3
-    resp: f(a => a.respTotalDays >= REPORT_CONSECUTIVE_DAYS),
-    noresp: f(a => a.norespMax >= REPORT_CONSECUTIVE_DAYS),
-    other: f(a => a.otherMax >= REPORT_CONSECUTIVE_DAYS)
-  };
+  return AttendanceCommon.buildReport1(students, absences, from, to, eduDays);
 }
 
 function runReport1() {
@@ -1374,7 +1392,7 @@ function runYearSummary() {
     const edu = getEducationDays(q.from, q.to); if (!edu.length) return;
     hasData = true;
     const r = buildReport1(q.from, q.to, edu);
-    rowsHtml += `<tr><td>${q.name}</td><td class="num">${edu.length}</td><td class="num">${r.s3plus.length}</td><td class="num">${r.med4.length}</td></tr>`;
+    rowsHtml += `<tr><td>${escapeHtml(q.name)}</td><td class="num">${edu.length}</td><td class="num">${r.s3plus.length}</td><td class="num">${r.med4.length}</td></tr>`;
   });
   document.getElementById('yearOutput').innerHTML = hasData
     ? `<div class="report-block"><h3>📅 Сводка за учебный год ${c ? ' (' + c + ')' : ''}</h3><p class="meta">Сравнение по четвертям</p>
@@ -1545,7 +1563,7 @@ function renderGroups() {
                onblur="renameClassGroup('${g.id}', this.value); this.style.borderColor='transparent'; this.style.background='transparent';"
                onfocus="this.style.borderColor='var(--primary)'; this.style.background='var(--card)';"
                style="flex:1; padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); font-weight: 800; font-size: 15px; min-width: 0;">
-        <button class="special-item-del" onclick="deleteClassGroup('${g.id}')" title="Удалить группу">✕</button>
+        <button class="special-item-del" onclick="deleteClassGroup('${g.id}')" aria-label="Удалить группу" title="Удалить группу">✕</button>
       </div>
       <div class="schedule-grid">
         ${[1,2,3,4,5].map(d => `<div class="schedule-item"><label>${['Пн','Вт','Ср','Чт','Пт'][d-1]}</label><input type="number" min="0" max="15" value="${s[d] ?? 7}" onchange="updateGroupSchedule('${g.id}', ${d}, this.value)"></div>`).join('')}
@@ -1588,13 +1606,16 @@ async function updateGroupSchedule(id, dow, val) {
     for (let d = 1; d <= 5; d++) if (grp.schedules[groupActiveQuarter][d] === undefined) grp.schedules[groupActiveQuarter][d] = 7;
   }
   grp.schedules[groupActiveQuarter][dow] = Math.max(0, parseInt(val, 10) || 0);
-  await sb.from('class_groups').update({ schedules: grp.schedules }).eq('id', id);
+  const { data, error } = await sb.from('class_groups').update({ schedules: grp.schedules }).eq('id', id).select('id');
+  if (error || data?.length !== 1) { toast('Расписание не сохранено: ' + errorMessage(error)); return; }
   toast('Расписание группы обновлено');
 }
 
 async function deleteClassGroup(id) {
   if (!confirm('Удалить группу? Ученики из неё вернутся на общее расписание.')) return;
-  await sb.from('class_groups').delete().eq('id', id);
+  const { data, error } = await sb.from('class_groups').delete().eq('id', id).select('id');
+  if (error || data?.length !== 1) { toast('Группа не удалена: ' + errorMessage(error)); return; }
+  Object.keys(studentGroups).forEach(sid => { if (studentGroups[sid] === id) delete studentGroups[sid]; });
   classGroups = classGroups.filter(g => g.id !== id);
   renderGroups();
 }
@@ -1672,7 +1693,7 @@ function renderSpecialDaysList() {
     <span class="special-item-date">${formatDateRu(s.date)}</span>
     <span class="special-item-dow">(${dowNames[dowOf(s.date)]})</span>
     <span class="special-item-lessons">${s.lessons} ур.</span>
-    <button class="special-item-del" onclick="removeSpecialDay('${s.date}')">✕</button>
+    <button class="special-item-del" onclick="removeSpecialDay('${s.date}')" aria-label="Удалить особый день">✕</button>
   </div>`).join('');
 }
 
@@ -1691,7 +1712,7 @@ function refreshQuarterSelect() {
   const sel = document.getElementById('quarterSelect');
   if (!sel) return;
   const cur = sel.value;
-  sel.innerHTML = '<option value="">Вручную</option>' + quarters.map((q, i) => `<option value="${i}">${q.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Вручную</option>' + quarters.map((q, i) => `<option value="${i}">${escapeHtml(q.name)}</option>`).join('');
   if (cur !== '') sel.value = cur;
 }
 
@@ -1744,7 +1765,8 @@ function exportCSV() {
   students.forEach((name, i) => {
     const a = day[i]; const st = a ? 'Отсутствует' : 'Присутствует';
     const rs = a ? (REASONS[a.reason]?.label || '') : ''; const cm = a && a.comment ? a.comment : '';
-    const safeName = String(name).replace(/"/g, '""'); const safeCm = String(cm).replace(/"/g, '""');
+    const csvCell = value => String(value).replace(/^[\s]*[=+@-]|^[\t\r\n]/, match => "'" + match).replace(/"/g, '""');
+    const safeName = csvCell(name); const safeCm = csvCell(cm);
     csv += `${dateInput.value};${i + 1};"${safeName}";${st};${rs};"${safeCm}"\n`;
   });
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
@@ -1773,7 +1795,7 @@ function switchTab(name) {
 function initDocumentsTab() {
   const sel = document.getElementById('docQuarterSelect');
   if (!sel) return;
-  sel.innerHTML = quarters.map((q, i) => `<option value="${i}">${q.name}</option>`).join('');
+  sel.innerHTML = quarters.map((q, i) => `<option value="${i}">${escapeHtml(q.name)}</option>`).join('');
   
   const today = todayStr();
   const currentQIdx = quarters.findIndex(q => today >= q.from && today <= q.to);
@@ -1878,7 +1900,7 @@ function renderDocumentsList() {
   finalRows.forEach(row => {
     const endDate = new Date(row.end + 'T00:00:00');
     const diffDays = Math.ceil(Math.abs(today - endDate) / (1000 * 60 * 60 * 24));
-    const isOverdue = diffDays > 15;
+    const isOverdue = diffDays > DOCUMENT_OVERDUE_DAYS;
     
     if (onlyOverdue && !isOverdue) return;
 
@@ -1893,7 +1915,7 @@ function renderDocumentsList() {
     let actionHtml = `<button class="btn-primary" onclick="markDocProvided('${row.start}', '${row.end}', ${row.idx})" style="padding: 6px 10px; font-size: 11px; background:${isOverdue ? '#ef4444' : ''};">✅ Отметить сдачу</button>`;
     
     // НОВАЯ КНОПКА КАЛЕНДАРЯ
-    actionHtml += ` <button class="btn-secondary" onclick="openDocDateModal('${row.start}', '${row.end}', ${row.idx})" style="padding: 6px 8px; font-size: 11px;" title="Указать дату сдачи">📅</button>`;
+    actionHtml += ` <button class="btn-secondary" onclick="openDocDateModal('${row.start}', '${row.end}', ${row.idx})" style="padding: 6px 8px; font-size: 11px;" aria-label="Указать дату сдачи" title="Указать дату сдачи">📅</button>`;
 
     if (isOverdue) {
       actionHtml += ` <button class="btn-secondary" onclick="archiveDoc('${row.start}', '${row.end}', ${row.idx})" style="padding: 6px 10px; font-size: 11px;" title="Скрыть из списка">🚫 Списать</button>`;
@@ -1967,7 +1989,7 @@ async function markSelectedDocsProvided() {
     }
   }
 
-  await Promise.all(Array.from(datesToSave).map(saveAbsencesForDay));
+  if (!await saveDays(Array.from(datesToSave))) { render(); renderDocumentsList(); return; }
   
   selectedDocIntervals.clear();
   const btn = document.getElementById('docBulkBtn');
@@ -1981,41 +2003,6 @@ async function markSelectedDocsProvided() {
 }
 
 // Кнопка "Все сдали" (которая была вверху)
-async function markAllDocsProvided() {
-  const sel = document.getElementById('docQuarterSelect');
-  if (!sel) return;
-  const q = quarters[parseInt(sel.value, 10)];
-  if (!q) return;
-
-  if (!confirm(`Вы уверены, что хотите отметить ВСЕ документы за ${q.name} как сданные?`)) return;
-
-  const datesToSaveSet = new Set();
-
-  const eduDays = getEducationDays(q.from, q.to);
-  eduDays.forEach(dateStr => {
-    const dayAbs = absences[dateStr] || {};
-    Object.entries(dayAbs).forEach(([idxStr, a]) => {
-      const needDoc = ['medical', 'parents_family', 'parents_health', 'survey', 'sport'].includes(a.reason);
-      if (needDoc && !a.doc && !a.archived) {
-        a.doc = true;
-        datesToSaveSet.add(dateStr);
-      }
-    });
-  });
-
-  const datesToSave = Array.from(datesToSaveSet);
-  if (!datesToSave.length) {
-    toast('Нет документов, которые нужно сдавать');
-    return;
-  }
-
-  await Promise.all(datesToSave.map(saveAbsencesForDay));
-  
-  toast(`Все документы за ${q.name} отмечены как сданные`);
-  renderDocumentsList();
-  render();
-}
-
 // Переменные для запоминания, какую строку мы редактируем
 let currentDocDateTarget = null;
 
@@ -2052,7 +2039,7 @@ async function saveDocDate() {
   document.getElementById('docDateBackdrop').classList.remove('open');
   currentDocDateTarget = null;
 
-  await Promise.all(datesToSave.map(saveAbsencesForDay));
+  if (!await saveDays(datesToSave)) { render(); renderDocumentsList(); return; }
   toast('Документ сдан (дата сохранена)');
   renderDocumentsList();
   render();
@@ -2074,7 +2061,7 @@ async function markDocProvided(startDate, endDate, idx) {
     d.setDate(d.getDate() + 1);
   }
   
-  await Promise.all(datesToSave.map(saveAbsencesForDay));
+  if (!await saveDays(datesToSave)) { render(); renderDocumentsList(); return; }
   toast('Документ отмечен как сданный');
   renderDocumentsList();
   render();
@@ -2111,7 +2098,7 @@ async function markAllDocsProvided() {
   }
 
   // Сохраняем все затронутые дни
-  await Promise.all(datesToSave.map(saveAbsencesForDay));
+  if (!await saveDays(datesToSave)) { render(); renderDocumentsList(); return; }
   
   toast(`Все документы за ${q.name} отмечены как сданные`);
   renderDocumentsList(); // Обновляем список (он станет пустым)
@@ -2134,7 +2121,7 @@ async function archiveDoc(startDate, endDate, idx) {
     d.setDate(d.getDate() + 1);
   }
   
-  await Promise.all(datesToSave.map(saveAbsencesForDay));
+  if (!await saveDays(datesToSave)) { render(); renderDocumentsList(); return; }
   toast('Документ списан');
   renderDocumentsList();
 }
@@ -2146,6 +2133,7 @@ function toast(msg) {
 }
 
 document.addEventListener('keydown', e => {
+  if (loggingOut || rosterSaving || document.querySelector('.modal-backdrop.open') || !currentClassId) return;
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoLast(); return; }
 
@@ -2158,9 +2146,9 @@ document.addEventListener('keydown', e => {
       selectedStudents.forEach(idx => {
         const prev = absences[d][idx];
         if (prev && prev.reason && prev.full === false) {
-          absences[d][idx] = { reason, full: false, from: prev.from, to: prev.to, comment: prev.comment, medical_reason: reason === 'medical' ? (prev.medical_reason || '') : '', doc: prev.doc || false, archived: prev.archived || false };
+          absences[d][idx] = { reason, full: false, from: prev.from, to: prev.to, comment: prev.comment, medical_reason: reason === 'medical' ? (prev.medical_reason || '') : '', doc: prev.doc || false, docDate: prev.docDate || null, archived: prev.archived || false };
         } else {
-          absences[d][idx] = { reason, full: true, comment: prev ? prev.comment : '', medical_reason: reason === 'medical' ? (prev?.medical_reason || '') : '', doc: prev?.doc || false, archived: prev?.archived || false };
+          absences[d][idx] = { reason, full: true, comment: prev ? prev.comment : '', medical_reason: reason === 'medical' ? (prev?.medical_reason || '') : '', doc: prev?.doc || false, docDate: prev?.docDate || null, archived: prev?.archived || false };
         }
       });
       persistChange(`Массовое изменение статуса (${REASONS[reason].label})`);

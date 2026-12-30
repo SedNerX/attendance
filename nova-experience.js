@@ -343,13 +343,14 @@
     if (!menu || !trigger) return;
     var isOpen = menu.classList.toggle('is-open');
     trigger.classList.toggle('is-open', isOpen);
+    trigger.setAttribute('aria-expanded', String(isOpen));
   };
   
   window.closeProfileMenu = function() {
     var menu = document.getElementById('uxProfileMenu');
     var trigger = document.getElementById('uxProfileTrigger');
     if (menu) menu.classList.remove('is-open');
-    if (trigger) trigger.classList.remove('is-open');
+    if (trigger) { trigger.classList.remove('is-open'); trigger.setAttribute('aria-expanded', 'false'); }
   };
 
   document.addEventListener('click', function(e) {

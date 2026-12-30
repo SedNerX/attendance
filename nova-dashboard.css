@@ -1041,3 +1041,27 @@ body.premium-app.nova-ui .sidebar .mobile-preferences > summary::-webkit-details
   #nyHeaderBtn {
     margin-right: 6px;
   }
+
+/* Stable-ID roster editor and retry status. */
+#rosterExisting { display:grid; gap:8px; margin:12px 0; }
+.roster-edit-row { display:flex; align-items:center; gap:10px; }
+.roster-edit-row .roster-name { flex:1; min-width:0; border:1px solid var(--border); border-radius:8px; background:var(--input-bg); color:var(--text); padding:9px; }
+.roster-edit-row label { display:flex; align-items:center; gap:4px; white-space:nowrap; font-size:12px; }
+#retrySaveBtn[hidden] { display:none !important; }
+#retrySaveBtn { margin-left:6px; }
+@media(max-width:900px) {
+  body.premium-app.nova-ui .modal-backdrop { backdrop-filter:none !important; -webkit-backdrop-filter:none !important; padding:12px; }
+  body.premium-app.nova-ui .modal { max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
+  body.premium-app.nova-ui.newyear .card, body.premium-app.nova-ui.newyear .stat,
+  body.premium-app.nova-ui.newyear .report-block, body.premium-app.nova-ui.newyear .report-controls,
+  body.premium-app.nova-ui.newyear .date-nav, body.premium-app.nova-ui.newyear .report-tabs,
+  body.premium-app.nova-ui.newyear .settings-card,
+  body.premium-app.nova-ui.newyear .sidebar .side-menu,
+  body.premium-app.nova-ui.light-theme.newyear .sidebar .side-menu {
+    backdrop-filter:none !important; -webkit-backdrop-filter:none !important; box-shadow:none !important;
+  }
+  body.premium-app.nova-ui .ny-video-bg { display:none !important; }
+  body.premium-app.nova-ui.newyear { background-attachment:scroll !important; }
+}
+
+.status-dot.save-error { background:#e05261; box-shadow:none; animation:none; }
